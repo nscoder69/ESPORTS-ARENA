@@ -80,6 +80,13 @@ API.interceptors.response.use(
         window.dispatchEvent(new Event('userBlocked'));
         return Promise.reject(error);
       }
+
+      // Only clear session & redirect to login on 401 (expired/deleted/invalid auth) or unauthenticated 403 with no custom backend reason
+      const hasCustomForbiddenReason = status === 403 && Boolean(message && message.trim());
+      if (hasCustomForbiddenReason) {
+        return Promise.reject(error);
+      }
+
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       localStorage.removeItem('userBlocked');

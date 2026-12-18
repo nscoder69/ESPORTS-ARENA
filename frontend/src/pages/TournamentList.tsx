@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { getAllTournaments, deleteTournament } from '../services/tournamentService';
 import { Trophy, X, Gamepad2, Key, Clock, Copy, CheckCircle } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { createTeam } from '../services/teamService';
+import { createTeam, deleteTeam } from '../services/teamService';
 import { registerForTournament, getRegisteredTeamsForParticipant, joinTournamentViaInvite, getMyRegisteredTournaments, registerSolo, getTournamentResults, getRoomCredentials } from '../services/tournamentService';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import TournamentCard from '../components/TournamentCard';
@@ -260,6 +260,8 @@ export default function TournamentList() {
           setRegisteredTournamentIds(prev => new Set(prev).add(selectedTournament.id));
           window.dispatchEvent(new Event('walletUpdated'));
         } else {
+          // Clean up newly created orphan team if tournament registration failed
+          await deleteTeam(newTeam.id).catch(() => {});
           throw regErr;
         }
       }
@@ -333,8 +335,8 @@ export default function TournamentList() {
   const filteredTournaments = tournaments.filter(t => {
     if (filterType === 'All') return true;
     if (filterType === 'Clash Squad') return t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD';
-    if (filterType === 'Full Map - Solo') return t.gameMode.includes('Solo') || t.gameMode === 'SOLO';
-    if (filterType === 'Full Map - Duo') return t.gameMode.includes('Duo') || t.gameMode === 'DUO';
+    if (filterType === 'Full Map - Solo') return t.gameMode?.includes('Solo') || t.gameMode === 'SOLO';
+    if (filterType === 'Full Map - Duo') return t.gameMode?.includes('Duo') || t.gameMode === 'DUO';
     if (filterType === 'Full Map - Squad') return t.gameMode === 'Full Map - Squad' || t.gameMode === 'SQUAD';
     if (filterType === 'Live') return t.matchTiming && new Date(t.matchTiming) < new Date();
     if (filterType === 'Registered') return registeredTournamentIds.has(t.id);

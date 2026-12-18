@@ -19,7 +19,7 @@ export default function Login() {
     API.get('/public/ping').catch(() => {});
   }, []);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');

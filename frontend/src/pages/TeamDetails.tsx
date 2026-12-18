@@ -14,7 +14,12 @@ export default function TeamDetails() {
   const [error, setError] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  let currentUser: any = {};
+  try {
+    currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  } catch {
+    currentUser = {};
+  }
 
   useEffect(() => {
     const fetchData = async () => {
@@ -231,7 +236,7 @@ export default function TeamDetails() {
               <div>
                 <h4 className="text-white font-bold text-sm flex items-center gap-1.5">
                   {member.gameName || 'Unknown Player'} 
-                  {member.memberRole === 'Captain' && <Crown size={15} className="text-gold" />}
+                  {member.memberRole?.toLowerCase() === 'captain' && <Crown size={15} className="text-gold" />}
                 </h4>
                 <div className="flex items-center gap-1.5 text-xs text-textSecondary mt-0.5">
                   <Gamepad2 size={12} className="text-primary" /> UID: {member.freeFireUid || 'No UID'}

@@ -84,7 +84,7 @@ export default function Signup() {
     setAvatarPreview(null);
   };
 
-  const handleSignup = async (e: React.FormEvent) => {
+  const handleSignup = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     setIsLoading(true);

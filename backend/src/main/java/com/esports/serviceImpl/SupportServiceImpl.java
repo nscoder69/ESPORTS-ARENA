@@ -5,7 +5,6 @@ import com.esports.entity.SupportTicket;
 import com.esports.entity.User;
 import com.esports.repository.SupportTicketRepository;
 import com.esports.repository.UserRepository;
-import com.esports.service.MailService;
 import com.esports.service.NotificationService;
 import com.esports.service.SupportService;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +23,6 @@ public class SupportServiceImpl implements SupportService {
 
     private final SupportTicketRepository supportTicketRepository;
     private final UserRepository userRepository;
-    private final MailService mailService;
     private final NotificationService notificationService;
     private final com.esports.service.RealtimeEventPublisher realtimeEventPublisher;
 

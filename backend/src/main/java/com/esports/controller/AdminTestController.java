@@ -49,9 +49,7 @@ public class AdminTestController {
         int idx = uri.indexOf("/make-super-admin/");
         if (idx != -1) {
             String remaining = uri.substring(idx + "/make-super-admin/".length());
-            try {
-                remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8.name());
-            } catch (Exception ignored) {}
+            remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8);
             if (!remaining.trim().isEmpty()) {
                 return remaining.trim();
             }

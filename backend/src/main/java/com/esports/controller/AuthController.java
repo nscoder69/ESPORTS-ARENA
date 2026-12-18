@@ -90,9 +90,7 @@ public class AuthController {
         int idx = uri.indexOf("/make-super-admin/");
         if (idx != -1) {
             String remaining = uri.substring(idx + "/make-super-admin/".length());
-            try {
-                remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8.name());
-            } catch (Exception ignored) {}
+            remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8);
             if (!remaining.trim().isEmpty()) {
                 return remaining.trim();
             }
@@ -111,7 +109,8 @@ public class AuthController {
             if (targetFrontend.endsWith("/")) {
                 targetFrontend = targetFrontend.substring(0, targetFrontend.length() - 1);
             }
-            String dashboardUrl = targetFrontend + "/admin/dashboard";
+            String dashboardUrl = org.springframework.web.util.HtmlUtils.htmlEscape(targetFrontend + "/admin/dashboard");
+            String safeResultMessage = org.springframework.web.util.HtmlUtils.htmlEscape(resultMessage != null ? resultMessage : "");
 
             String htmlResponse = "<!DOCTYPE html><html><head><title>Super Admin Confirmation</title>"
                     + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
@@ -131,12 +130,13 @@ public class AuthController {
                     + "<div class=\"icon\">👑</div>"
                     + "<div class=\"badge\">ESPORTS ARENA SECURITY</div>"
                     + "<h1>Super Admin Privileges Activated!</h1>"
-                    + "<p>" + resultMessage + "</p>"
+                    + "<p>" + safeResultMessage + "</p>"
                     + "<p style=\"font-size:13px; color:#64748B;\">Redirecting to Super Admin Dashboard in 3 seconds...</p>"
                     + "<a href=\"" + dashboardUrl + "\" class=\"btn\">OPEN SUPER ADMIN DASHBOARD</a>"
                     + "</div></body></html>";
             return ResponseEntity.ok(htmlResponse);
         } catch (Exception e) {
+            String safeErrMessage = org.springframework.web.util.HtmlUtils.htmlEscape(e.getMessage() != null ? e.getMessage() : "Invalid or expired confirmation link.");
             String htmlError = "<!DOCTYPE html><html><head><title>Confirmation Failed</title>"
                     + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
                     + "<style>"
@@ -149,7 +149,7 @@ public class AuthController {
                     + "<div class=\"card\">"
                     + "<div class=\"icon\">❌</div>"
                     + "<h1>Confirmation Link Invalid or Expired</h1>"
-                    + "<p>" + e.getMessage() + "</p>"
+                    + "<p>" + safeErrMessage + "</p>"
                     + "</div></body></html>";
             return ResponseEntity.status(400).body(htmlError);
         }

@@ -15,7 +15,7 @@ const getAudioContext = (): AudioContext | null => {
       audioCtx.resume();
     }
     return audioCtx;
-  } catch (e) {
+  } catch {
     return null;
   }
 };

@@ -24,7 +24,7 @@ export default function ForgotPassword() {
   const hasSpecial = /[^a-zA-Z0-9]/.test(newPassword);
   const isPasswordValid = hasMinLength && hasLetter && hasNumber && hasSpecial;
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email) return;
 
@@ -43,7 +43,7 @@ export default function ForgotPassword() {
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
+  const handleResetPassword = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!otp || !newPassword) return;
 

@@ -32,7 +32,7 @@ export default function TournamentCard({ tournament, onRegisterClick, onParticip
       <div className="h-32 bg-elevated relative flex items-center justify-center overflow-hidden">
         {/* Background Image */}
         <div className="absolute inset-0 z-0">
-          {tournament.gameMode.includes('Clash Squad') || tournament.gameMode === 'CLASH_SQUAD' ? (
+          {tournament.gameMode?.includes('Clash Squad') || tournament.gameMode === 'CLASH_SQUAD' ? (
             <img src={clashsquadBg} alt="Clash Squad" className="w-full h-full object-cover opacity-30 group-hover:opacity-45 transition-opacity duration-500" />
           ) : (
             <img src={fullmapBg} alt="Full Map" className="w-full h-full object-cover opacity-30 group-hover:opacity-45 transition-opacity duration-500" />

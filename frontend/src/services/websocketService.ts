@@ -116,44 +116,50 @@ export const initRealtimeSync = (userEmail?: string) => {
             const userObj = JSON.parse(userStr);
             if (userObj.role === 'ROLE_ADMIN' || userObj.role === 'ROLE_SUPER_ADMIN') {
               client.subscribe('/topic/admin/updates', (message) => {
-                const eventData = JSON.parse(message.body);
-                window.dispatchEvent(new CustomEvent('adminUpdated', { detail: eventData }));
+                try {
+                  const eventData = JSON.parse(message.body);
+                  window.dispatchEvent(new CustomEvent('adminUpdated', { detail: eventData }));
 
-                const msgType = eventData.message || eventData.type;
-                if (msgType === 'DEPOSIT_REQUESTED') {
-                  const amount = eventData.data?.amount ? `₹${eventData.data.amount}` : '';
-                  const sender = eventData.data?.userEmail || 'player';
-                  sendAppNotification('New Deposit Request 💰', {
-                    body: `A deposit ${amount ? 'of ' + amount + ' ' : ''}was submitted by ${sender}. Please verify.`,
-                    url: '/admin/dashboard',
-                    tag: 'admin-deposit'
-                  });
-                } else if (msgType === 'WITHDRAWAL_REQUESTED') {
-                  const amount = eventData.data?.amount ? `₹${eventData.data.amount}` : '';
-                  const sender = eventData.data?.userEmail || 'player';
-                  sendAppNotification('New Withdrawal Request 💸', {
-                    body: `A withdrawal request ${amount ? 'for ' + amount + ' ' : ''}was submitted by ${sender}.`,
-                    url: '/admin/dashboard',
-                    tag: 'admin-withdrawal'
-                  });
-                } else if (msgType === 'SUPPORT_TICKET_CREATED') {
-                  const subject = eventData.data?.subject || 'A player submitted a help ticket';
-                  sendAppNotification('New Support Ticket 💬', {
-                    body: `${subject}. Click to reply from admin panel.`,
-                    url: '/admin/dashboard',
-                    tag: 'admin-support'
-                  });
-                } else if (msgType === 'GAME_PROFILE_REQUEST_SUBMITTED') {
-                  const sender = eventData.data?.userEmail || 'player';
-                  sendAppNotification('Game Profile Verification 🎮', {
-                    body: `New in-game credentials submitted for verification by ${sender}.`,
-                    url: '/admin/dashboard',
-                    tag: 'admin-verification'
-                  });
+                  const msgType = eventData.message || eventData.type;
+                  if (msgType === 'DEPOSIT_REQUESTED') {
+                    const amount = eventData.data?.amount ? `₹${eventData.data.amount}` : '';
+                    const sender = eventData.data?.userEmail || 'player';
+                    sendAppNotification('New Deposit Request 💰', {
+                      body: `A deposit ${amount ? 'of ' + amount + ' ' : ''}was submitted by ${sender}. Please verify.`,
+                      url: '/admin/dashboard',
+                      tag: 'admin-deposit'
+                    });
+                  } else if (msgType === 'WITHDRAWAL_REQUESTED') {
+                    const amount = eventData.data?.amount ? `₹${eventData.data.amount}` : '';
+                    const sender = eventData.data?.userEmail || 'player';
+                    sendAppNotification('New Withdrawal Request 💸', {
+                      body: `A withdrawal request ${amount ? 'for ' + amount + ' ' : ''}was submitted by ${sender}.`,
+                      url: '/admin/dashboard',
+                      tag: 'admin-withdrawal'
+                    });
+                  } else if (msgType === 'SUPPORT_TICKET_CREATED') {
+                    const subject = eventData.data?.subject || 'A player submitted a help ticket';
+                    sendAppNotification('New Support Ticket 💬', {
+                      body: `${subject}. Click to reply from admin panel.`,
+                      url: '/admin/dashboard',
+                      tag: 'admin-support'
+                    });
+                  } else if (msgType === 'GAME_PROFILE_REQUEST_SUBMITTED') {
+                    const sender = eventData.data?.userEmail || 'player';
+                    sendAppNotification('Game Profile Verification 🎮', {
+                      body: `New in-game credentials submitted for verification by ${sender}.`,
+                      url: '/admin/dashboard',
+                      tag: 'admin-verification'
+                    });
+                  }
+                } catch (err) {
+                  console.error('Failed to parse admin realtime event', err);
                 }
               });
             }
-          } catch (ignored) {}
+          } catch {
+            // Ignore invalid stored user JSON
+          }
         }
       }
     },

@@ -39,6 +39,8 @@ public class AuthServiceImpl implements AuthService {
     private final MailService mailService;
     private final com.esports.service.GameProfileVerificationService gameProfileVerificationService;
 
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
+
     @Override
     @Transactional
     public AuthResponse register(RegisterRequest request, MultipartFile avatar) {
@@ -211,7 +213,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // Generate a 6-digit OTP code
-        String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1000000));
 
         // Create or update OtpVerification
         OtpVerification otpVerification = otpVerificationRepository.findByEmail(normalizedEmail)
@@ -244,7 +246,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // Generate a 6-digit OTP code
-        String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1000000));
 
         // Create or update OtpVerification
         OtpVerification otpVerification = otpVerificationRepository.findByEmail(normalizedEmail)
@@ -288,7 +290,7 @@ public class AuthServiceImpl implements AuthService {
             OtpVerification otpVerification = otpVerificationRepository.findByEmail(email)
                     .orElseThrow(() -> new RuntimeException("No OTP verification code requested for this email"));
 
-            if (!otpVerification.getOtp().equals(request.getOtp())) {
+            if (!otpVerification.getOtp().equals(request.getOtp().trim())) {
                 throw new RuntimeException("Invalid OTP code");
             }
 
@@ -470,6 +472,7 @@ public class AuthServiceImpl implements AuthService {
                 .gameName(user.getGameName())
                 .freeFireUid(user.getFreeFireUid())
                 .gameLevel(user.getGameLevel() != null ? user.getGameLevel() : 1)
+                .gameProfileStatus(user.getGameProfileStatus() != null ? user.getGameProfileStatus() : "VERIFIED")
                 .avatarUrl(user.getAvatarUrl())
                 .permissions(user.getPermissions())
                 .build();

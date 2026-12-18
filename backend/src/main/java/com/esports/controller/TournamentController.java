@@ -1,7 +1,6 @@
 package com.esports.controller;
 
 import com.esports.dto.TournamentDto;
-import com.esports.dto.TournamentRegistrationDto;
 import com.esports.service.TournamentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -38,7 +37,7 @@ public class TournamentController {
             UUID teamId = UUID.fromString(request.get("teamId"));
             return ResponseEntity.ok(tournamentService.registerForTournament(tournamentId, teamId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -50,7 +49,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.registerSoloForTournament(tournamentId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -80,7 +79,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.getMyRegisteredTournaments(authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -91,7 +90,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.getUserRegisteredTournaments(userId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -102,7 +101,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.getRegistrationsForTournament(tournamentId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -113,7 +112,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.getRegisteredTeamsForParticipant(tournamentId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -124,7 +123,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.cancelTournament(tournamentId, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -137,7 +136,7 @@ public class TournamentController {
             java.time.LocalDateTime newTiming = java.time.LocalDateTime.parse(request.get("matchTiming"));
             return ResponseEntity.ok(tournamentService.rescheduleTournament(tournamentId, newTiming, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -150,7 +149,7 @@ public class TournamentController {
             tournamentService.removeTeamFromTournament(tournamentId, teamId, authentication.getName());
             return ResponseEntity.ok().build();
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -162,7 +161,7 @@ public class TournamentController {
             tournamentService.deleteTournament(tournamentId, authentication.getName());
             return ResponseEntity.ok().build();
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -174,7 +173,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.updateTournamentResults(tournamentId, resultDto, authentication.getName()));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 
@@ -183,7 +182,7 @@ public class TournamentController {
         try {
             return ResponseEntity.ok(tournamentService.getTournamentResults(tournamentId));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "Request failed"));
         }
     }
 

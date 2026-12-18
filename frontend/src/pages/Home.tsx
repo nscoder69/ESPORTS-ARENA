@@ -30,9 +30,15 @@ export default function Home() {
     }
   };
 
-  const upcomingTournaments = tournaments.filter(t => !t.matchTiming || new Date(t.matchTiming) >= new Date());
-  const fullMapTournaments = upcomingTournaments.filter(t => t.gameMode.includes('Full Map') || t.gameMode === 'SQUAD' || t.gameMode === 'DUO' || t.gameMode === 'SOLO').slice(0, 3);
-  const clashSquadTournaments = upcomingTournaments.filter(t => t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD').slice(0, 3);
+  const upcomingTournaments = tournaments.filter(
+    t => t.status !== 'Cancelled' && t.status !== 'Finished' && (!t.matchTiming || new Date(t.matchTiming) >= new Date())
+  );
+  const fullMapTournaments = upcomingTournaments.filter(
+    t => t.gameMode?.includes('Full Map') || t.gameMode === 'SQUAD' || t.gameMode === 'DUO' || t.gameMode === 'SOLO'
+  ).slice(0, 3);
+  const clashSquadTournaments = upcomingTournaments.filter(
+    t => t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD'
+  ).slice(0, 3);
 
   if (isLoggedIn) {
     return (

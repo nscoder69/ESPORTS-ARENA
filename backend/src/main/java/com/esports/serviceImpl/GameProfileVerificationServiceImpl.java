@@ -13,7 +13,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -153,9 +152,13 @@ public class GameProfileVerificationServiceImpl implements GameProfileVerificati
 
     private void verifyAdmin(String adminEmail) {
         User admin = userRepository.findByEmail(adminEmail)
-                .orElseThrow(() -> new RuntimeException("Admin user not found"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Admin user not found"));
+        String role = admin.getRole() != null ? admin.getRole().getName() : null;
+        if (!"ROLE_ADMIN".equals(role) && !"ROLE_SUPER_ADMIN".equals(role)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Unauthorized: Only admins can manage game verifications.");
+        }
         if (!admin.hasPermission("MANAGE_USERS") && !admin.hasPermission("MANAGE_GAME_VERIFICATIONS")) {
-            throw new RuntimeException("Access denied: You do not have permission to manage game verifications.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Access denied: You do not have permission to manage game verifications.");
         }
     }
 

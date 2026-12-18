@@ -255,13 +255,23 @@ public class MailServiceImpl implements MailService {
         });
     }
 
+    private String escapeJson(String value) {
+        if (value == null) return "";
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "")
+                .replace("\t", "\\t");
+    }
+
     private boolean sendViaBrevoHttpApi(String toEmail, String subject, String htmlContent) {
         if (brevoApiKey == null || brevoApiKey.trim().isEmpty()) {
             log.warn("BREVO_API_KEY is empty or not set in Environment Variables.");
             return false;
         }
         try {
-            java.net.URL url = new java.net.URL("https://api.brevo.com/v3/smtp/email");
+            java.net.URL url = java.net.URI.create("https://api.brevo.com/v3/smtp/email").toURL();
             java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("accept", "application/json");
@@ -271,12 +281,12 @@ public class MailServiceImpl implements MailService {
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
 
-            String safeHtml = htmlContent.replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
-            String safeSubject = subject.replace("\"", "\\\"");
+            String safeHtml = escapeJson(htmlContent);
+            String safeSubject = escapeJson(subject);
 
             String jsonPayload = "{"
-                    + "\"sender\":{\"name\":\"Esports Arena\",\"email\":\"" + fromEmail + "\"},"
-                    + "\"to\":[{\"email\":\"" + toEmail + "\"}],"
+                    + "\"sender\":{\"name\":\"Esports Arena\",\"email\":\"" + escapeJson(fromEmail) + "\"},"
+                    + "\"to\":[{\"email\":\"" + escapeJson(toEmail) + "\"}],"
                     + "\"subject\":\"" + safeSubject + "\","
                     + "\"htmlContent\":\"" + safeHtml + "\""
                     + "}";
@@ -291,13 +301,18 @@ public class MailServiceImpl implements MailService {
                 log.info("Successfully sent email via Brevo REST API (HTTPS port 443) to {}", toEmail);
                 return true;
             } else {
-                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getErrorStream(), java.nio.charset.StandardCharsets.UTF_8))) {
-                    StringBuilder response = new StringBuilder();
-                    String responseLine;
-                    while ((responseLine = br.readLine()) != null) {
-                        response.append(responseLine.trim());
+                java.io.InputStream errorStream = conn.getErrorStream();
+                if (errorStream != null) {
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(errorStream, java.nio.charset.StandardCharsets.UTF_8))) {
+                        StringBuilder response = new StringBuilder();
+                        String responseLine;
+                        while ((responseLine = br.readLine()) != null) {
+                            response.append(responseLine.trim());
+                        }
+                        log.error("Brevo REST API returned status code {}: {}", responseCode, response);
                     }
-                    log.error("Brevo REST API returned status code {}: {}", responseCode, response.toString());
+                } else {
+                    log.error("Brevo REST API returned status code {} with empty response body", responseCode);
                 }
                 return false;
             }

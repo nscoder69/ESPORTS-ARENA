@@ -1,6 +1,6 @@
 // Esports Arena PWA Service Worker
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {

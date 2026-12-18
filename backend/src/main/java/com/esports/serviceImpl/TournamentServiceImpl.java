@@ -51,7 +51,9 @@ public class TournamentServiceImpl implements TournamentService {
     private final com.esports.service.RealtimeEventPublisher realtimeEventPublisher;
 
     @Override
+    @Transactional
     public TournamentDto createTournament(TournamentDto tournamentDto, String userEmail) {
+        verifyAdmin(userEmail);
         User organizer = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
@@ -110,6 +112,12 @@ public class TournamentServiceImpl implements TournamentService {
 
         Tournament tournament = tournamentRepository.findById(tournamentId)
                 .orElseThrow(() -> new RuntimeException("Tournament not found"));
+
+        if (Boolean.TRUE.equals(tournament.getIsDeleted()) ||
+            "Cancelled".equalsIgnoreCase(tournament.getStatus()) ||
+            "Finished".equalsIgnoreCase(tournament.getStatus())) {
+            throw new RuntimeException("Tournament is no longer open for registration");
+        }
 
         int minReqLevel = (tournament.getMinLevel() != null) ? tournament.getMinLevel() : 1;
         if (captain.getGameLevel() < minReqLevel) {
@@ -204,8 +212,9 @@ public class TournamentServiceImpl implements TournamentService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         if (player.getGameName() == null || player.getGameName().trim().isEmpty() ||
-            player.getFreeFireUid() == null || player.getFreeFireUid().trim().isEmpty()) {
-            throw new RuntimeException("Please update your In-Game Name and Free Fire UID in your profile before registering.");
+            player.getFreeFireUid() == null || player.getFreeFireUid().trim().isEmpty() ||
+            player.getGameLevel() == null) {
+            throw new RuntimeException("Please update your In-Game Name, Free Fire UID, and Level in your profile before registering.");
         }
 
         if ("PENDING".equalsIgnoreCase(player.getGameProfileStatus())) {
@@ -217,6 +226,17 @@ public class TournamentServiceImpl implements TournamentService {
 
         Tournament tournament = tournamentRepository.findById(tournamentId)
                 .orElseThrow(() -> new RuntimeException("Tournament not found"));
+
+        if (Boolean.TRUE.equals(tournament.getIsDeleted()) ||
+            "Cancelled".equalsIgnoreCase(tournament.getStatus()) ||
+            "Finished".equalsIgnoreCase(tournament.getStatus())) {
+            throw new RuntimeException("Tournament is no longer open for registration");
+        }
+
+        int minReqLevel = (tournament.getMinLevel() != null) ? tournament.getMinLevel() : 1;
+        if (player.getGameLevel() < minReqLevel) {
+            throw new RuntimeException("Your In-Game Level (Level " + player.getGameLevel() + ") does not meet the minimum required Level " + minReqLevel + " for this tournament.");
+        }
 
         if (tournament.getRegistrationClosingTime() != null && java.time.LocalDateTime.now().isAfter(tournament.getRegistrationClosingTime())) {
             throw new RuntimeException("Registration for this tournament is closed");
@@ -279,7 +299,7 @@ public class TournamentServiceImpl implements TournamentService {
         member.setId(memberId);
         member.setTeam(savedTeam);
         member.setUser(player);
-        member.setMemberRole("CAPTAIN");
+        member.setMemberRole("Captain");
         teamMemberRepository.save(member);
 
         // Register Team to Tournament
@@ -299,13 +319,7 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     @Transactional(readOnly = true)
     public List<TournamentRegistrationDto> getRegistrationsForTournament(UUID tournamentId, String userEmail) {
-        // Here we could verify if user is admin, but we'll assume controller handles roles, or we do basic check
-        User admin = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-        
-        if (!"ROLE_ADMIN".equals(admin.getRole().getName()) && !"ROLE_SUPER_ADMIN".equals(admin.getRole().getName())) {
-            throw new RuntimeException("Only admins can view all registrations");
-        }
+        verifyAdmin(userEmail);
 
         return registrationRepository.findByTournament_Id(tournamentId).stream()
                 .map(this::mapToRegistrationDto)
@@ -780,10 +794,8 @@ public class TournamentServiceImpl implements TournamentService {
             reg.setPlacement(placement);
 
             // Determine kills
-            Integer kills = 0;
-            if (resultDto.getTeamKills() != null && resultDto.getTeamKills().containsKey(teamId)) {
-                kills = resultDto.getTeamKills().get(teamId);
-            }
+            Integer rawKills = (resultDto.getTeamKills() != null) ? resultDto.getTeamKills().get(teamId) : null;
+            int kills = (rawKills != null && rawKills > 0) ? rawKills : 0;
             reg.setKills(kills);
 
             registrationRepository.save(reg);
@@ -809,27 +821,36 @@ public class TournamentServiceImpl implements TournamentService {
                     prizeWon = prizeWon.add(killReward);
                 }
 
-                if (prizeWon.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                    User captain = reg.getTeam().getCaptain();
-                    Wallet wallet = walletRepository.findByUserId(captain.getId())
-                            .orElseThrow(() -> new RuntimeException("Wallet not found for user: " + captain.getEmail()));
-                    
-                    if (wallet.getBalance() == null) {
-                        wallet.setBalance(java.math.BigDecimal.ZERO);
-                    }
-                    wallet.setBalance(wallet.getBalance().add(prizeWon));
-                    walletRepository.save(wallet);
+                if (prizeWon.compareTo(java.math.BigDecimal.ZERO) > 0 && reg.getTeam() != null && reg.getTeam().getCaptain() != null) {
+                    String prizeRef = "PRIZE_" + tournament.getId().toString().substring(0, 8) + "_" + reg.getTeam().getId().toString().substring(0, 8);
+                    if (!transactionRepository.existsByPaymentReference(prizeRef)) {
+                        User captain = reg.getTeam().getCaptain();
+                        Wallet wallet = walletRepository.findByUserId(captain.getId())
+                                .orElseThrow(() -> new RuntimeException("Wallet not found for user: " + captain.getEmail()));
+                        
+                        if (wallet.getBalance() == null) {
+                            wallet.setBalance(java.math.BigDecimal.ZERO);
+                        }
+                        wallet.setBalance(wallet.getBalance().add(prizeWon));
+                        Wallet savedWallet = walletRepository.save(wallet);
 
-                    Transaction transaction = new Transaction();
-                    transaction.setWallet(wallet);
-                    transaction.setAmount(prizeWon);
-                    transaction.setTransactionType(TransactionType.PRIZE);
-                    transaction.setStatus(TransactionStatus.SUCCESS);
-                    transaction.setPaymentReference("PRIZE_" + tournament.getId().toString().substring(0, 8) + "_" + reg.getTeam().getId().toString().substring(0, 8));
-                    transaction.setDescription("Tournament Prize Won: " + tournament.getName() + 
-                            (placement != null ? " (Rank " + placement + ")" : "") + 
-                            (kills > 0 ? " with " + kills + " kills" : ""));
-                    transactionRepository.save(transaction);
+                        Transaction transaction = new Transaction();
+                        transaction.setWallet(savedWallet);
+                        transaction.setAmount(prizeWon);
+                        transaction.setTransactionType(TransactionType.PRIZE);
+                        transaction.setStatus(TransactionStatus.SUCCESS);
+                        transaction.setPaymentReference(prizeRef);
+                        transaction.setDescription("Tournament Prize Won: " + tournament.getName() + 
+                                (placement != null ? " (Rank " + placement + ")" : "") + 
+                                (kills > 0 ? " with " + kills + " kills" : ""));
+                        transactionRepository.save(transaction);
+
+                        realtimeEventPublisher.publishUserWalletUpdate(
+                                captain.getEmail(),
+                                savedWallet.getBalance(),
+                                "Prize of ₹" + prizeWon + " credited for " + tournament.getName()
+                        );
+                    }
                 }
             }
         }
@@ -846,7 +867,7 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     @Transactional(readOnly = true)
     public List<TournamentRegistrationDto> getTournamentResults(UUID tournamentId) {
-        Tournament tournament = tournamentRepository.findById(tournamentId)
+        tournamentRepository.findById(tournamentId)
                 .orElseThrow(() -> new RuntimeException("Tournament not found"));
 
         return registrationRepository.findByTournament_Id(tournamentId).stream()

@@ -27,6 +27,7 @@ public class TeamServiceImpl implements TeamService {
     private final TournamentRegistrationRepository registrationRepository;
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public TeamDto createTeam(TeamDto teamDto, String userEmail) {
         User captain = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -36,8 +37,12 @@ public class TeamServiceImpl implements TeamService {
             throw new RuntimeException("Please update your In-Game Name and Free Fire UID in your profile before creating a team.");
         }
 
+        if (teamDto == null || teamDto.getName() == null || teamDto.getName().trim().isEmpty()) {
+            throw new RuntimeException("Team name is required");
+        }
+
         Team team = new Team();
-        team.setName(teamDto.getName());
+        team.setName(teamDto.getName().trim());
         team.setLogoUrl(teamDto.getLogoUrl());
         team.setCaptain(captain);
         team.setInviteCode(java.util.UUID.randomUUID().toString().substring(0, 6).toUpperCase());
@@ -67,6 +72,7 @@ public class TeamServiceImpl implements TeamService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public TeamDto joinTeam(String inviteCode, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "User not found"));
@@ -79,7 +85,12 @@ public class TeamServiceImpl implements TeamService {
             );
         }
 
-        Team team = teamRepository.findByInviteCode(inviteCode)
+        if (inviteCode == null || inviteCode.trim().isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invite code is required");
+        }
+        String cleanCode = inviteCode.trim().toUpperCase();
+
+        Team team = teamRepository.findByInviteCode(cleanCode)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid invite code"));
 
         boolean alreadyMember = teamMemberRepository.findByTeam_IdAndUser_Id(team.getId(), user.getId()).isPresent();
@@ -201,6 +212,7 @@ public class TeamServiceImpl implements TeamService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void removeMember(java.util.UUID teamId, java.util.UUID userId, String requesterEmail) {
         Team team = teamRepository.findById(teamId)
                 .orElseThrow(() -> new RuntimeException("Team not found"));

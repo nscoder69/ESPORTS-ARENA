@@ -18,7 +18,12 @@ export default function CreateTeam() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  let user: any = {};
+  try {
+    user = JSON.parse(localStorage.getItem('user') || '{}');
+  } catch {
+    user = {};
+  }
   const hasGameProfile = user && user.gameName && user.freeFireUid;
   const userFreeFireUid = user.freeFireUid || 'Not Set';
 
@@ -36,7 +41,7 @@ export default function CreateTeam() {
     fetchTeams();
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
     try {
@@ -52,7 +57,7 @@ export default function CreateTeam() {
     }
   };
 
-  const handleJoinSubmit = async (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setJoiningTeam(true);
     setError('');

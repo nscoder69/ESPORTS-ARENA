@@ -5,12 +5,7 @@ import com.esports.repository.UserRepository;
 import com.esports.service.FileUploadService;
 import com.esports.service.UserService;
 import com.esports.repository.WalletRepository;
-import com.esports.repository.TransactionRepository;
 import com.esports.repository.TeamRepository;
-import com.esports.repository.TeamMemberRepository;
-import com.esports.repository.TournamentRegistrationRepository;
-import com.esports.repository.TournamentRepository;
-import com.esports.repository.ChatMessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,18 +19,9 @@ public class UserServiceImpl implements UserService {
     private final com.esports.repository.RoleRepository roleRepository;
     private final FileUploadService fileUploadService;
     private final WalletRepository walletRepository;
-    private final TransactionRepository transactionRepository;
     private final TeamRepository teamRepository;
-    private final TeamMemberRepository teamMemberRepository;
-    private final TournamentRegistrationRepository tournamentRegistrationRepository;
-    private final TournamentRepository tournamentRepository;
-    private final ChatMessageRepository chatMessageRepository;
-    private final com.esports.service.MailService mailService;
     private final com.esports.service.GameProfileVerificationService gameProfileVerificationService;
     private final jakarta.persistence.EntityManager entityManager;
-
-    @org.springframework.beans.factory.annotation.Value("${spring.mail.username:}")
-    private String ownerEmail;
 
     private final java.util.Map<java.util.UUID, PendingSuperAdminPromotion> pendingSuperAdminPromotions = new java.util.concurrent.ConcurrentHashMap<>();
 

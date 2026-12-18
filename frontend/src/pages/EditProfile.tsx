@@ -36,7 +36,7 @@ const EditProfile = () => {
             setAvatarPreview(getImageUrl(updatedUser.avatarUrl));
           }
         }
-      } catch (e) {
+      } catch {
         const userStr = localStorage.getItem('user');
         if (userStr) {
           const user = JSON.parse(userStr);
@@ -123,7 +123,7 @@ const EditProfile = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
     setError('');

@@ -107,7 +107,7 @@ export default function TeamMembersModal({ isOpen, onClose, teamId, teamName }: 
                     <div>
                       <h4 className="text-white font-bold text-sm flex items-center gap-1.5">
                         {member.gameName || 'Unknown Player'}
-                        {member.memberRole === 'Captain' && (
+                        {member.memberRole?.toLowerCase() === 'captain' && (
                           <Crown size={14} className="text-gold flex-shrink-0" />
                         )}
                       </h4>
@@ -118,7 +118,7 @@ export default function TeamMembersModal({ isOpen, onClose, teamId, teamName }: 
                   </div>
 
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                    member.memberRole === 'Captain' 
+                    member.memberRole?.toLowerCase() === 'captain' 
                       ? 'bg-gold/15 text-gold border border-gold/40 shadow-gold-sm' 
                       : 'bg-inputBg text-textSecondary border border-borderColor'
                   }`}>

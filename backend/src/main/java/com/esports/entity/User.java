@@ -50,13 +50,15 @@ public class User extends BaseEntity {
     private String permissions;
 
     public boolean hasPermission(String requiredPermission) {
-        if ("ROLE_SUPER_ADMIN".equals(this.role != null ? this.role.getName() : null)) {
+        String roleName = this.role != null ? this.role.getName() : null;
+        if ("ROLE_SUPER_ADMIN".equals(roleName)) {
             return true;
         }
-        if (permissions == null || permissions.trim().isEmpty()) {
-            return true;
+        if (!"ROLE_ADMIN".equals(roleName) || permissions == null || permissions.trim().isEmpty()) {
+            return false;
         }
-        java.util.List<String> permList = java.util.Arrays.asList(permissions.split(","));
-        return permList.contains(requiredPermission);
+        return java.util.Arrays.stream(permissions.split(","))
+                .map(String::trim)
+                .anyMatch(requiredPermission::equals);
     }
 }

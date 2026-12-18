@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { Client } from '@stomp/stompjs';
+import SockJS from 'sockjs-client';
 import { motion } from 'framer-motion';
 import { Send, Users, Trophy, XCircle, Flame } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getRegisteredTeamsForParticipant } from '../services/tournamentService';
-import { getWebSocketUrl } from '../services/websocketService';
+import { BACKEND_URL } from '../services/api';
 
 interface ChatMessage {
   senderName: string;
@@ -24,7 +25,12 @@ export default function LiveMatch() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const userStr = localStorage.getItem('user');
-  const user = userStr ? JSON.parse(userStr) : null;
+  let user: any = null;
+  try {
+    user = userStr ? JSON.parse(userStr) : null;
+  } catch {
+    user = null;
+  }
   const currentUserName = user?.gameName || user?.email || 'Player';
 
   useEffect(() => {
@@ -34,7 +40,7 @@ export default function LiveMatch() {
       try {
         const teams = await getRegisteredTeamsForParticipant(tournamentId);
         setIsParticipant(teams.length > 0);
-      } catch (err) {
+      } catch {
         setIsParticipant(false);
       }
     };
@@ -46,14 +52,17 @@ export default function LiveMatch() {
     if (!isParticipant || !tournamentId) return;
 
     const client = new Client({
-      brokerURL: getWebSocketUrl(),
-      webSocketFactory: () => new WebSocket(getWebSocketUrl()),
-      debug: (str) => console.log(str),
+      webSocketFactory: () => new SockJS(`${BACKEND_URL}/ws`),
+      debug: () => {},
       reconnectDelay: 5000,
       onConnect: () => {
-        client.subscribe(`/topic/chat/${tournamentId}`, (message) => {
-          const receivedMessage = JSON.parse(message.body);
-          setMessages((prev) => [...prev, receivedMessage]);
+        client.subscribe(`/topic/tournament/${tournamentId}`, (message) => {
+          try {
+            const receivedMessage = JSON.parse(message.body);
+            setMessages((prev) => [...prev, receivedMessage]);
+          } catch (parseErr) {
+            console.error('Failed to parse chat message', parseErr);
+          }
         });
       }
     });
@@ -70,7 +79,7 @@ export default function LiveMatch() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!inputMessage.trim() || !stompClient || !stompClient.connected || !user) return;
 

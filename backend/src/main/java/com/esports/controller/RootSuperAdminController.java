@@ -44,9 +44,7 @@ public class RootSuperAdminController {
             int idx = uri.indexOf(prefix);
             if (idx != -1) {
                 String remaining = uri.substring(idx + prefix.length());
-                try {
-                    remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8.name());
-                } catch (Exception ignored) {}
+                remaining = java.net.URLDecoder.decode(remaining, java.nio.charset.StandardCharsets.UTF_8);
                 if (!remaining.trim().isEmpty()) {
                     return remaining.trim();
                 }

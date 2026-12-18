@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Users, ShieldAlert, Loader, Search, RefreshCw, X, Calendar, UserX, AlertCircle, Trash2, CheckCircle, IndianRupee, Clock, Wallet, User as UserIcon, QrCode, Edit3, MessageSquare, Shield, Plus, Key, Copy, Bell, Volume2 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -12,6 +12,9 @@ import logo from '../assets/obitoloo.png';
 import qrImageDefault from '../assets/QR.jpeg';
 import API, { getImageUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
+
+type AdminTab = 'tournaments' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control';
+const VALID_ADMIN_TABS: readonly AdminTab[] = ['tournaments', 'users', 'support', 'deposits', 'withdrawals', 'game-verifications', 'payment-settings', 'access-control'];
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -55,7 +58,7 @@ const AdminDashboard = () => {
     setRoomModalOpen(true);
   };
 
-  const handleSaveRoomCredentials = async (e: React.FormEvent) => {
+  const handleSaveRoomCredentials = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedTournament) return;
     setSavingRoomCredentials(true);
@@ -79,8 +82,12 @@ const AdminDashboard = () => {
   const [tab, setTab] = useState<'active' | 'history'>('active');
 
   const [currentUser, setCurrentUser] = useState<any>(() => {
-    const userStr = localStorage.getItem('user');
-    return userStr ? JSON.parse(userStr) : null;
+    try {
+      const userStr = localStorage.getItem('user');
+      return userStr ? JSON.parse(userStr) : null;
+    } catch {
+      return null;
+    }
   });
 
   const isSuperAdmin = currentUser?.role === 'ROLE_SUPER_ADMIN';
@@ -96,17 +103,19 @@ const AdminDashboard = () => {
       .catch(() => {});
   }, []);
 
-  const hasPermission = (permKey: string): boolean => {
+  const hasPermission = useCallback((permKey: string): boolean => {
     if (isSuperAdmin) return true;
     if (currentUser?.role !== 'ROLE_ADMIN') return false;
-    if (currentUser?.permissions !== undefined && currentUser?.permissions !== null) {
-      const perms = currentUser.permissions.split(',');
-      return perms.includes(permKey);
+    if (!currentUser?.permissions || !String(currentUser.permissions).trim()) {
+      return false;
     }
-    return true;
-  };
+    return String(currentUser.permissions)
+      .split(',')
+      .map((p) => p.trim())
+      .includes(permKey);
+  }, [isSuperAdmin, currentUser?.role, currentUser?.permissions]);
 
-  const getInitialAdminView = (): 'tournaments' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control' => {
+  const getInitialAdminView = (): AdminTab => {
     if (isSuperAdmin || hasPermission('MANAGE_TOURNAMENTS')) return 'tournaments';
     if (hasPermission('MANAGE_USERS')) return 'users';
     if (hasPermission('MANAGE_SUPPORT')) return 'support';
@@ -116,12 +125,10 @@ const AdminDashboard = () => {
   };
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const currentTabFromUrl = searchParams.get('tab') as any;
+  const currentTabFromUrl = searchParams.get('tab') as AdminTab | null;
 
-  const validTabs = ['tournaments', 'users', 'support', 'deposits', 'withdrawals', 'game-verifications', 'payment-settings', 'access-control'];
-
-  const [adminView, setAdminViewState] = useState<'tournaments' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control'>(() => {
-    if (currentTabFromUrl && validTabs.includes(currentTabFromUrl)) {
+  const [adminView, setAdminViewState] = useState<AdminTab>(() => {
+    if (currentTabFromUrl && VALID_ADMIN_TABS.includes(currentTabFromUrl)) {
       return currentTabFromUrl;
     }
     return getInitialAdminView();
@@ -129,8 +136,8 @@ const AdminDashboard = () => {
 
   // Sync tab state when URL search params change (e.g., system back / forward navigation)
   useEffect(() => {
-    if (currentTabFromUrl && validTabs.includes(currentTabFromUrl) && currentTabFromUrl !== adminView) {
-      setAdminViewState(currentTabFromUrl);
+    if (currentTabFromUrl && VALID_ADMIN_TABS.includes(currentTabFromUrl)) {
+      setAdminViewState(prev => (prev === currentTabFromUrl ? prev : currentTabFromUrl));
     }
   }, [currentTabFromUrl]);
 
@@ -354,7 +361,7 @@ const AdminDashboard = () => {
     } else if (adminView === 'tournaments' && hasPermission('MANAGE_TOURNAMENTS')) {
       fetchTournaments();
     }
-  }, [adminView]);
+  }, [adminView, hasPermission, isSuperAdmin]);
 
   const fetchGameVerifications = async (silent: boolean = false) => {
     if (!silent) {
@@ -388,7 +395,7 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleRejectGameVerification = async (e: React.FormEvent) => {
+  const handleRejectGameVerification = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedReqForReject) return;
     setActionLoading(true);
@@ -405,12 +412,12 @@ const AdminDashboard = () => {
     }
   };
 
-  const fetchAllPendingRequests = () => {
+  const fetchAllPendingRequests = useCallback(() => {
     if (hasPermission('MANAGE_DEPOSITS')) fetchPendingDeposits(true);
     if (hasPermission('MANAGE_WITHDRAWALS')) fetchPendingWithdrawals(true);
     if (hasPermission('MANAGE_SUPPORT')) fetchSupportTickets(true);
     if (hasPermission('MANAGE_GAME_VERIFICATIONS') || hasPermission('MANAGE_USERS')) fetchGameVerifications(true);
-  };
+  }, [hasPermission]);
 
   useEffect(() => {
     const handleAdminRealtimeUpdate = () => {
@@ -434,7 +441,7 @@ const AdminDashboard = () => {
       window.removeEventListener('tournamentsUpdated', fetchTournaments);
       clearInterval(pollInterval);
     };
-  }, [currentUser]);
+  }, [currentUser, fetchAllPendingRequests]);
 
   const lastCountsRef = useRef<{ deposits: number; withdrawals: number; support: number; verifications: number } | null>(null);
 
@@ -490,7 +497,7 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+  const handleSavePaymentSettings = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSavingPayment(true);
     setPaymentMsg('');
@@ -560,7 +567,7 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleConfirmSuperAdminPromotion = async (e: React.FormEvent) => {
+  const handleConfirmSuperAdminPromotion = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!superAdminConfirmUser || !inputConfirmationCode.trim()) return;
     setConfirmingSuperAdmin(true);
@@ -688,7 +695,7 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleSendReply = async (e: React.FormEvent) => {
+  const handleSendReply = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!replyText.trim() || !selectedTicket) return;
     setActionLoading(true);

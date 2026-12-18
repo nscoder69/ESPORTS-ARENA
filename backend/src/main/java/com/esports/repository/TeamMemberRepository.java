@@ -9,12 +9,12 @@ import java.util.UUID;
 public interface TeamMemberRepository extends JpaRepository<TeamMember, TeamMember.TeamMemberId> {
 
     // Spring Data JPA allows findByTeam_Id when there's a related entity
-    List<TeamMember> findByTeam_Id(java.util.UUID teamId);
+    List<TeamMember> findByTeam_Id(UUID teamId);
     
-    List<TeamMember> findByUser_Id(java.util.UUID userId);
+    List<TeamMember> findByUser_Id(UUID userId);
 
-    Optional<TeamMember> findByTeam_IdAndUser_Id(java.util.UUID teamId, java.util.UUID userId);
+    Optional<TeamMember> findByTeam_IdAndUser_Id(UUID teamId, UUID userId);
 
     @org.springframework.transaction.annotation.Transactional
-    void deleteByTeam_Id(java.util.UUID teamId);
+    void deleteByTeam_Id(UUID teamId);
 }

@@ -26,7 +26,7 @@ const Support = React.lazy(() => import('./pages/Support'));
 const WalletDashboard = React.lazy(() => import('./pages/WalletDashboard'));
 const MakeSuperAdminPage = React.lazy(() => import('./pages/MakeSuperAdminPage'));
 
-import { initRealtimeSync } from './services/websocketService';
+import { initRealtimeSync, disconnectRealtimeSync } from './services/websocketService';
 
 function App() {
   const [balance, setBalance] = useState<number | null>(null);
@@ -38,8 +38,12 @@ function App() {
 
   const token = localStorage.getItem('token');
   const [user, setUser] = useState<any>(() => {
-    const userStr = localStorage.getItem('user');
-    return userStr ? JSON.parse(userStr) : null;
+    try {
+      const userStr = localStorage.getItem('user');
+      return userStr ? JSON.parse(userStr) : null;
+    } catch {
+      return null;
+    }
   });
 
   const notificationsRef = useRef<HTMLDivElement>(null);
@@ -192,6 +196,7 @@ function App() {
   }, []);
 
   const handleLogout = () => {
+    disconnectRealtimeSync();
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('userBlocked');

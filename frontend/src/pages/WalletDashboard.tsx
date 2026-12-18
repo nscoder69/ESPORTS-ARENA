@@ -79,7 +79,7 @@ export default function WalletDashboard() {
     }
   };
 
-  const handleDeposit = async (e: React.FormEvent) => {
+  const handleDeposit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!depositAmount || isNaN(Number(depositAmount))) return;
     if (!utrNumber || utrNumber.length !== 12 || isNaN(Number(utrNumber))) return;
@@ -103,7 +103,7 @@ export default function WalletDashboard() {
     }
   };
 
-  const handleWithdraw = async (e: React.FormEvent) => {
+  const handleWithdraw = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setWithdrawError('');
     const amount = Number(withdrawAmount);

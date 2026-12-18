@@ -28,9 +28,11 @@ public class TeamController {
         try {
             return ResponseEntity.ok(teamService.joinTeam(inviteCode, authentication.getName()));
         } catch (org.springframework.web.server.ResponseStatusException e) {
-            return ResponseEntity.ok(java.util.Map.of("success", false, "message", e.getReason()));
+            String msg = e.getReason() != null ? e.getReason() : (e.getMessage() != null ? e.getMessage() : "Failed to join team");
+            return ResponseEntity.ok(java.util.Map.of("success", false, "message", msg));
         } catch (Exception e) {
-            return ResponseEntity.ok(java.util.Map.of("success", false, "message", e.getMessage()));
+            String msg = e.getMessage() != null ? e.getMessage() : "Failed to join team";
+            return ResponseEntity.ok(java.util.Map.of("success", false, "message", msg));
         }
     }
 

@@ -50,7 +50,7 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public WalletDto getWalletBalance(String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -61,7 +61,7 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<TransactionDto> getTransactionHistory(String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -145,9 +145,19 @@ public class WalletServiceImpl implements WalletService {
         
         String desc = "Wallet Withdrawal";
         if ("UPI".equalsIgnoreCase(request.getMethod())) {
-            desc += " to UPI: " + request.getUpiId();
+            if (request.getUpiId() == null || request.getUpiId().trim().isEmpty()) {
+                throw new RuntimeException("UPI ID is required for UPI withdrawal");
+            }
+            desc += " to UPI: " + request.getUpiId().trim();
         } else if ("BANK".equalsIgnoreCase(request.getMethod())) {
-            desc += " to Bank A/C: " + request.getAccountNumber() + " | Holder: " + request.getAccountHolderName() + " | IFSC: " + request.getIfscCode();
+            if (request.getAccountNumber() == null || request.getAccountNumber().trim().isEmpty() ||
+                request.getAccountHolderName() == null || request.getAccountHolderName().trim().isEmpty() ||
+                request.getIfscCode() == null || request.getIfscCode().trim().isEmpty()) {
+                throw new RuntimeException("Complete bank account details are required for bank withdrawal");
+            }
+            desc += " to Bank A/C: " + request.getAccountNumber().trim() + " | Holder: " + request.getAccountHolderName().trim() + " | IFSC: " + request.getIfscCode().trim().toUpperCase();
+        } else {
+            throw new RuntimeException("Invalid withdrawal method. Supported: UPI or BANK");
         }
         transaction.setDescription(desc);
         
@@ -162,7 +172,7 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<TransactionDto> getUserTransactionHistory(java.util.UUID userId, String adminEmail) {
         User admin = userRepository.findByEmail(adminEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -182,7 +192,7 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public WalletDto getUserWalletBalance(java.util.UUID userId, String adminEmail) {
         User admin = userRepository.findByEmail(adminEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -224,7 +234,7 @@ public class WalletServiceImpl implements WalletService {
     @Override
     @Transactional
     public com.esports.dto.RazorpayOrderResponse createRazorpayOrder(String userEmail, java.math.BigDecimal amount) {
-        User user = userRepository.findByEmail(userEmail)
+        userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
         
         try {
@@ -361,7 +371,7 @@ public class WalletServiceImpl implements WalletService {
                 notificationService.createNotification(
                         wallet.getUser(),
                         "Deposit Successful",
-                        String.format("Your manual deposit of ₹%s has been successfully added to your wallet.", transaction.getAmount().setScale(2).toString())
+                        String.format("Your manual deposit of ₹%s has been successfully added to your wallet.", transaction.getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
                 );
             } catch (Exception e) {
                 // Log notification failure but don't fail transaction
@@ -374,7 +384,7 @@ public class WalletServiceImpl implements WalletService {
                 notificationService.createNotification(
                         wallet.getUser(),
                         "Deposit Rejected",
-                        String.format("Your manual deposit of ₹%s has been rejected. Please verify the UTR and contact support.", transaction.getAmount().setScale(2).toString())
+                        String.format("Your manual deposit of ₹%s has been rejected. Please verify the UTR and contact support.", transaction.getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
                 );
             } catch (Exception e) {
                 // Log notification failure but don't fail transaction
@@ -443,7 +453,7 @@ public class WalletServiceImpl implements WalletService {
                 notificationService.createNotification(
                         wallet.getUser(),
                         "Withdrawal Successful",
-                        String.format("Your withdrawal request of ₹%s has been approved and processed.", transaction.getAmount().setScale(2).toString())
+                        String.format("Your withdrawal request of ₹%s has been approved and processed.", transaction.getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
                 );
             } catch (Exception e) {
                 // Log notification failure but don't fail transaction
@@ -462,7 +472,7 @@ public class WalletServiceImpl implements WalletService {
                 notificationService.createNotification(
                         wallet.getUser(),
                         "Withdrawal Rejected",
-                        String.format("Your withdrawal request of ₹%s has been rejected. The funds have been refunded to your wallet.", transaction.getAmount().setScale(2).toString())
+                        String.format("Your withdrawal request of ₹%s has been rejected. The funds have been refunded to your wallet.", transaction.getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
                 );
             } catch (Exception e) {
                 // Log notification failure but don't fail transaction
