@@ -506,6 +506,21 @@ public class ArenaServiceImpl implements ArenaService {
         if (req.getAdvancementType() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Advancement Type (POINT_BASED/ELIMINATION) is required");
         }
+        BigDecimal p1 = req.getFirstPrize() != null ? req.getFirstPrize() : BigDecimal.ZERO;
+        BigDecimal p2 = req.getSecondPrize() != null ? req.getSecondPrize() : BigDecimal.ZERO;
+        BigDecimal p3 = req.getThirdPrize() != null ? req.getThirdPrize() : BigDecimal.ZERO;
+        BigDecimal pool = req.getPrizePool() != null ? req.getPrizePool() : BigDecimal.ZERO;
+        if (p1.compareTo(BigDecimal.ZERO) < 0 || p2.compareTo(BigDecimal.ZERO) < 0
+                || p3.compareTo(BigDecimal.ZERO) < 0 || pool.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prize amounts cannot be negative");
+        }
+        BigDecimal sum = p1.add(p2).add(p3);
+        if (sum.compareTo(BigDecimal.ZERO) <= 0 && pool.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Arena prize amount (1st/2nd/3rd or Prize Pool) is required");
+        }
+        if (pool.compareTo(BigDecimal.ZERO) > 0 && sum.compareTo(pool) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "1st + 2nd + 3rd prize sum cannot exceed Prize Pool");
+        }
     }
 
     private void applyFields(Arena arena, ArenaCreateRequest req, MultipartFile posterFile) {
@@ -529,7 +544,17 @@ public class ArenaServiceImpl implements ArenaService {
         if (req.getMatchMode() != null) arena.setMatchMode(req.getMatchMode());
         if (req.getAdvancementType() != null) arena.setAdvancementType(req.getAdvancementType());
         if (req.getEntryFee() != null) arena.setEntryFee(req.getEntryFee().max(BigDecimal.ZERO));
-        if (req.getPrizePool() != null) arena.setPrizePool(req.getPrizePool().max(BigDecimal.ZERO));
+        if (req.getFirstPrize() != null) arena.setFirstPrize(req.getFirstPrize().max(BigDecimal.ZERO));
+        if (req.getSecondPrize() != null) arena.setSecondPrize(req.getSecondPrize().max(BigDecimal.ZERO));
+        if (req.getThirdPrize() != null) arena.setThirdPrize(req.getThirdPrize().max(BigDecimal.ZERO));
+        BigDecimal rankSum = (arena.getFirstPrize() != null ? arena.getFirstPrize() : BigDecimal.ZERO)
+                .add(arena.getSecondPrize() != null ? arena.getSecondPrize() : BigDecimal.ZERO)
+                .add(arena.getThirdPrize() != null ? arena.getThirdPrize() : BigDecimal.ZERO);
+        if (req.getPrizePool() != null) {
+            arena.setPrizePool(req.getPrizePool().max(BigDecimal.ZERO).max(rankSum));
+        } else if (rankSum.compareTo(BigDecimal.ZERO) > 0) {
+            arena.setPrizePool(arena.getPrizePool() != null ? arena.getPrizePool().max(rankSum) : rankSum);
+        }
         if (req.getMinLevel() != null) arena.setMinLevel(Math.max(1, req.getMinLevel()));
         if (req.getMinTeams() != null) arena.setMinTeams(Math.max(2, req.getMinTeams()));
         arena.setMaxTeams(req.getMaxTeams() != null && req.getMaxTeams() > 0 ? req.getMaxTeams() : null);
@@ -776,7 +801,7 @@ public class ArenaServiceImpl implements ArenaService {
             }
         }
 
-        return ArenaDto.builder()
+        ArenaDto.ArenaDtoBuilder builder = ArenaDto.builder()
                 .id(arena.getId())
                 .name(arena.getName())
                 .description(arena.getDescription())
@@ -808,7 +833,8 @@ public class ArenaServiceImpl implements ArenaService {
                 .isUserRegistered(userReg)
                 .myArenaTeamId(myTeamId)
                 .myTeamStatus(myStatus)
-                .myEliminatedInRound(myElimRound)
-                .build();
+                .myEliminatedInRound(myElimRound);
+        auditService.applyPrizeAndCompletionFields(arena, teams, builder);
+        return builder.build();
     }
 }

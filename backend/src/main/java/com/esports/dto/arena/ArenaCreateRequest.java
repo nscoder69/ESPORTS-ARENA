@@ -19,6 +19,9 @@ public class ArenaCreateRequest {
     private ArenaAdvancementType advancementType = ArenaAdvancementType.ELIMINATION;
     private BigDecimal entryFee = BigDecimal.ZERO;
     private BigDecimal prizePool = BigDecimal.ZERO;
+    private BigDecimal firstPrize = BigDecimal.ZERO;
+    private BigDecimal secondPrize = BigDecimal.ZERO;
+    private BigDecimal thirdPrize = BigDecimal.ZERO;
     private Integer minLevel = 1;
     private Integer minTeams = 2;
     private Integer maxTeams;

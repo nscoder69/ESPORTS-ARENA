@@ -44,6 +44,30 @@ public class Arena extends BaseEntity {
     @Column(name = "prize_pool", nullable = false, precision = 10, scale = 2)
     private BigDecimal prizePool = BigDecimal.ZERO;
 
+    @Column(name = "first_prize", nullable = false, precision = 10, scale = 2)
+    private BigDecimal firstPrize = BigDecimal.ZERO;
+
+    @Column(name = "second_prize", nullable = false, precision = 10, scale = 2)
+    private BigDecimal secondPrize = BigDecimal.ZERO;
+
+    @Column(name = "third_prize", nullable = false, precision = 10, scale = 2)
+    private BigDecimal thirdPrize = BigDecimal.ZERO;
+
+    @Column(name = "winner_team_id", columnDefinition = "VARCHAR(36)")
+    private java.util.UUID winnerTeamId;
+
+    @Column(name = "second_place_team_id", columnDefinition = "VARCHAR(36)")
+    private java.util.UUID secondPlaceTeamId;
+
+    @Column(name = "third_place_team_id", columnDefinition = "VARCHAR(36)")
+    private java.util.UUID thirdPlaceTeamId;
+
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
+    @Column(name = "prizes_distributed", nullable = false)
+    private Boolean prizesDistributed = false;
+
     @Column(name = "min_level", nullable = false)
     private Integer minLevel = 1;
 

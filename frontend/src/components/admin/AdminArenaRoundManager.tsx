@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Shuffle, Play, CheckCircle, AlertTriangle, RotateCcw, Key,
-  Trophy, Award, History, ShieldAlert, X, Sliders, Flag, Ban
+  Trophy, Award, History, ShieldAlert, X, Sliders, Flag, Ban, ChevronDown, ChevronUp
 } from 'lucide-react';
 import {
   type ArenaDto,
@@ -59,7 +59,12 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
   const [auditLogs, setAuditLogs] = useState<ArenaAuditLogDto[]>([]);
   const [busy, setBusy] = useState(false);
   const [matchPages, setMatchPages] = useState<Record<string, number>>({});
+  const [expandedMatches, setExpandedMatches] = useState<Record<string, boolean>>({});
   const [standingsPage, setStandingsPage] = useState(1);
+
+  const toggleMatchDetails = (matchId: string) => {
+    setExpandedMatches((prev) => ({ ...prev, [matchId]: !prev[matchId] }));
+  };
   const [auditPage, setAuditPage] = useState(1);
 
   // Mode Wizard state
@@ -737,134 +742,161 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                     return (
                       <>
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                          {pagedMatches.map((m) => (
-                      <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor rounded-xl p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-white">Lobby #{m.lobbyNo}</span>
-                            {m.matchKind !== 'REGULAR' && (
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                                  m.matchKind === 'FILLER'
-                                    ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
-                                    : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                }`}
-                              >
-                                {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
-                              </span>
-                            )}
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              m.status === 'VERIFIED'
-                                ? 'bg-emerald-500/20 text-emerald-400'
-                                : m.status === 'DISPUTED'
-                                ? 'bg-secondary/20 text-secondary'
-                                : 'bg-elevated text-textSecondary'
-                            }`}
-                          >
-                            {m.status}
-                          </span>
-                        </div>
-
-                        {m.disputeReason && (
-                          <div className="text-xs bg-secondary/15 border border-secondary/30 text-secondary px-3 py-1.5 rounded flex items-center gap-1.5">
-                            <ShieldAlert size={13} /> Dispute: {m.disputeReason}
-                          </div>
-                        )}
-
-                        <div className="text-xs text-textSecondary flex flex-wrap items-center gap-2">
-                          <span className="text-white font-semibold">
-                            {m.roomId ? `Room: ${m.roomId} / PWD: ${m.roomPassword || '-'}` : 'Room ID not assigned yet'}
-                          </span>
-                          {m.scheduledAt && <span>• {new Date(m.scheduledAt).toLocaleString()}</span>}
-                        </div>
-
-                        {/* Participant Slots & Scores */}
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                          {m.participants.map((p) => {
-                            const res = m.results.find((r) => r.arenaTeamId === p.arenaTeamId);
-                            const isWinner = m.winnerId === p.arenaTeamId;
+                          {pagedMatches.map((m) => {
+                            const isExpanded = Boolean(expandedMatches[m.id]);
                             return (
-                              <div
-                                key={p.arenaTeamId}
-                                className={`flex items-center justify-between px-2.5 py-1.5 rounded text-xs ${
-                                  isWinner ? 'bg-gold/15 border border-gold/40' : 'bg-card/80 border border-borderColor/50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="text-[10px] font-mono text-textSecondary w-5">#{p.slotNo}</span>
-                                  <span className="font-semibold text-white truncate">{p.teamName}</span>
-                                  {isWinner && <Trophy size={12} className="text-gold shrink-0" />}
-                                  {res?.isForfeit && <span className="text-[10px] text-secondary font-bold">FF</span>}
-                                </div>
-                                <div className="flex items-center gap-2.5 text-[11px] shrink-0">
-                                  {res ? (
-                                    <>
-                                      {arena.matchMode === 'CLASH_SQUAD' ? (
-                                        <span className="text-textSecondary">{res.roundsWon}R</span>
-                                      ) : (
-                                        <span className="text-textSecondary">P{res.placement ?? '-'}</span>
-                                      )}
-                                      <span className="text-textSecondary">{res.kills}K</span>
-                                      <span className={`font-bold ${res.countsForStandings ? 'text-primary' : 'text-textSecondary line-through'}`}>
-                                        {res.points} pts
-                                      </span>
-                                    </>
-                                  ) : (
-                                    round.status === 'IN_PROGRESS' && (
-                                      <button
-                                        onClick={() => handleForfeit(m.id, p.arenaTeamId, p.teamName)}
-                                        className="text-[10px] text-secondary hover:underline cursor-pointer flex items-center gap-0.5"
-                                        title="Mark Forfeit"
+                              <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor rounded-xl p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-bold text-white">Lobby #{m.lobbyNo}</span>
+                                    <span className="px-2 py-0.5 rounded bg-elevated border border-borderColor/60 text-[10px] font-semibold text-textSecondary">
+                                      {m.participants.length} Teams
+                                    </span>
+                                    {m.matchKind !== 'REGULAR' && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                          m.matchKind === 'FILLER'
+                                            ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                            : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                                        }`}
                                       >
-                                        <Ban size={10} /> Forfeit
+                                        {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      m.status === 'VERIFIED'
+                                        ? 'bg-emerald-500/20 text-emerald-400'
+                                        : m.status === 'DISPUTED'
+                                        ? 'bg-secondary/20 text-secondary'
+                                        : 'bg-elevated text-textSecondary'
+                                    }`}
+                                  >
+                                    {m.status}
+                                  </span>
+                                </div>
+
+                                {m.disputeReason && (
+                                  <div className="text-xs bg-secondary/15 border border-secondary/30 text-secondary px-3 py-1.5 rounded flex items-center gap-1.5">
+                                    <ShieldAlert size={13} /> Dispute: {m.disputeReason}
+                                  </div>
+                                )}
+
+                                <div className="text-xs bg-elevated/70 border border-borderColor/60 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span className="text-textSecondary">
+                                      Room ID:{' '}
+                                      <strong className="font-mono text-white inline-block min-w-[56px] border-b border-borderColor/70 pb-0.5">
+                                        {m.roomId || ''}
+                                      </strong>
+                                    </span>
+                                    <span className="text-textSecondary">
+                                      Pass:{' '}
+                                      <strong className="font-mono text-white inline-block min-w-[44px] border-b border-borderColor/70 pb-0.5">
+                                        {m.roomPassword || ''}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                  {m.scheduledAt && <span className="text-[11px] text-textSecondary">{new Date(m.scheduledAt).toLocaleString()}</span>}
+                                </div>
+
+                                {/* Participant Slots & Scores — Revealed only when Admin clicks Details */}
+                                {isExpanded && (
+                                  <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1 pt-1 border-t border-borderColor/40">
+                                    {m.participants.map((p) => {
+                                      const res = m.results.find((r) => r.arenaTeamId === p.arenaTeamId);
+                                      const isWinner = m.winnerId === p.arenaTeamId;
+                                      return (
+                                        <div
+                                          key={p.arenaTeamId}
+                                          className={`flex items-center justify-between px-2.5 py-1.5 rounded text-xs ${
+                                            isWinner ? 'bg-gold/15 border border-gold/40' : 'bg-card/80 border border-borderColor/50'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-[10px] font-mono text-textSecondary w-5">#{p.slotNo}</span>
+                                            <span className="font-semibold text-white truncate">{p.teamName}</span>
+                                            {isWinner && <Trophy size={12} className="text-gold shrink-0" />}
+                                            {res?.isForfeit && <span className="text-[10px] text-secondary font-bold">FF</span>}
+                                          </div>
+                                          <div className="flex items-center gap-2.5 text-[11px] shrink-0">
+                                            {res ? (
+                                              <>
+                                                {arena.matchMode === 'CLASH_SQUAD' ? (
+                                                  <span className="text-textSecondary">{res.roundsWon}R</span>
+                                                ) : (
+                                                  <span className="text-textSecondary">P{res.placement ?? '-'}</span>
+                                                )}
+                                                <span className="text-textSecondary">{res.kills}K</span>
+                                                <span className={`font-bold ${res.countsForStandings ? 'text-primary' : 'text-textSecondary line-through'}`}>
+                                                  {res.points} pts
+                                                </span>
+                                              </>
+                                            ) : (
+                                              round.status === 'IN_PROGRESS' && (
+                                                <button
+                                                  onClick={() => handleForfeit(m.id, p.arenaTeamId, p.teamName)}
+                                                  className="text-[10px] text-secondary hover:underline cursor-pointer flex items-center gap-0.5"
+                                                  title="Mark Forfeit"
+                                                >
+                                                  <Ban size={10} /> Forfeit
+                                                </button>
+                                              )
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {/* Match Action Buttons */}
+                                <div className="flex flex-wrap gap-2 pt-2 border-t border-borderColor/60">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleMatchDetails(m.id)}
+                                    className="px-2.5 py-1 rounded bg-elevated hover:bg-card border border-borderColor text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                    {isExpanded ? 'Hide Details' : 'Details'}
+                                  </button>
+                                  <button
+                                    onClick={() => openRoomDialog(m)}
+                                    className="px-2.5 py-1 rounded bg-elevated hover:bg-card border border-borderColor text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Key size={12} /> Room ID/PWD
+                                  </button>
+                                  {round.status === 'IN_PROGRESS' && (
+                                    <>
+                                      <button
+                                        onClick={() => openScoreDialog(m)}
+                                        className="px-2.5 py-1 rounded bg-primary/20 hover:bg-primary/30 border border-primary/40 text-xs font-bold text-primary cursor-pointer"
+                                      >
+                                        {m.results.length > 0 ? 'Edit Scores' : 'Enter Scores'}
                                       </button>
-                                    )
+                                      {m.results.length > 0 && m.status !== 'VERIFIED' && (
+                                        <button
+                                          onClick={() => handleQuickVerify(m.id)}
+                                          className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-bold cursor-pointer"
+                                        >
+                                          Verify
+                                        </button>
+                                      )}
+                                      {m.status !== 'DISPUTED' && (
+                                        <button
+                                          onClick={() => handleDispute(m.id)}
+                                          className="px-2.5 py-1 rounded bg-secondary/15 border border-secondary/30 text-secondary text-xs font-semibold cursor-pointer flex items-center gap-1"
+                                        >
+                                          <Flag size={11} /> Dispute
+                                        </button>
+                                      )}
+                                    </>
                                   )}
                                 </div>
                               </div>
                             );
                           })}
-                        </div>
-
-                        {/* Match Action Buttons */}
-                        <div className="flex flex-wrap gap-2 pt-2 border-t border-borderColor/60">
-                          <button
-                            onClick={() => openRoomDialog(m)}
-                            className="px-2.5 py-1 rounded bg-elevated hover:bg-card border border-borderColor text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
-                          >
-                            <Key size={12} /> Room ID/PWD
-                          </button>
-                          {round.status === 'IN_PROGRESS' && (
-                            <>
-                              <button
-                                onClick={() => openScoreDialog(m)}
-                                className="px-2.5 py-1 rounded bg-primary/20 hover:bg-primary/30 border border-primary/40 text-xs font-bold text-primary cursor-pointer"
-                              >
-                                {m.results.length > 0 ? 'Edit Scores' : 'Enter Scores'}
-                              </button>
-                              {m.results.length > 0 && m.status !== 'VERIFIED' && (
-                                <button
-                                  onClick={() => handleQuickVerify(m.id)}
-                                  className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-bold cursor-pointer"
-                                >
-                                  Verify
-                                </button>
-                              )}
-                              {m.status !== 'DISPUTED' && (
-                                <button
-                                  onClick={() => handleDispute(m.id)}
-                                  className="px-2.5 py-1 rounded bg-secondary/15 border border-secondary/30 text-secondary text-xs font-semibold cursor-pointer flex items-center gap-1"
-                                >
-                                  <Flag size={11} /> Dispute
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    ))}
                         </div>
                         <Pagination
                           currentPage={safeMPage}
@@ -1239,6 +1271,20 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                 </select>
               )}
             </div>
+
+            {completeArenaFlag && (
+              <div className="p-3 rounded-lg bg-gold/10 border border-gold/30 text-xs text-gold space-y-1">
+                <div className="font-bold">Final Prize Distribution on Confirmation:</div>
+                <div>
+                  1st Winner: ₹
+                  {Number(arena.firstPrize || 0) > 0 || Number(arena.secondPrize || 0) > 0 || Number(arena.thirdPrize || 0) > 0
+                    ? arena.firstPrize || 0
+                    : arena.prizePool || 0}
+                  {Number(arena.secondPrize || 0) > 0 ? ` • 2nd: ₹${arena.secondPrize}` : ''}
+                  {Number(arena.thirdPrize || 0) > 0 ? ` • 3rd: ₹${arena.thirdPrize}` : ''}
+                </div>
+              </div>
+            )}
 
             <div className="text-xs">
               <label className="text-textSecondary font-bold block mb-1">

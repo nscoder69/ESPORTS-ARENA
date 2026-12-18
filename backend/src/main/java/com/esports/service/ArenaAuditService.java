@@ -10,6 +10,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -219,5 +222,44 @@ public class ArenaAuditService {
                 .participants(slotDtos)
                 .results(resultDtos)
                 .build();
+    }
+
+    public void applyPrizeAndCompletionFields(Arena arena, List<ArenaTeam> teams, ArenaDto.ArenaDtoBuilder builder) {
+        Map<UUID, String> namesById = teams.stream()
+                .collect(Collectors.toMap(ArenaTeam::getId, ArenaTeam::getTeamName, (a, b) -> a));
+
+        UUID w1 = arena.getWinnerTeamId();
+        if (w1 == null && arena.getStatus() == ArenaStatus.ARENA_COMPLETED) {
+            w1 = teams.stream()
+                    .filter(t -> t.getStatus() == ArenaTeamStatus.CHAMPION)
+                    .map(ArenaTeam::getId)
+                    .findFirst()
+                    .orElse(null);
+        }
+        UUID w2 = arena.getSecondPlaceTeamId();
+        UUID w3 = arena.getThirdPlaceTeamId();
+
+        LocalDateTime effectiveCompletedAt = arena.getStatus() == ArenaStatus.ARENA_COMPLETED
+                ? (arena.getCompletedAt() != null ? arena.getCompletedAt() : arena.getUpdatedAt())
+                : null;
+        Long completedAtEpochMs = effectiveCompletedAt != null
+                ? effectiveCompletedAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                : null;
+        boolean hiddenFromHome = effectiveCompletedAt != null
+                && Duration.between(effectiveCompletedAt, LocalDateTime.now()).toSeconds() >= 12 * 3600L;
+
+        builder.firstPrize(arena.getFirstPrize())
+                .secondPrize(arena.getSecondPrize())
+                .thirdPrize(arena.getThirdPrize())
+                .prizesDistributed(Boolean.TRUE.equals(arena.getPrizesDistributed()))
+                .winnerTeamId(w1)
+                .winnerTeamName(w1 != null ? namesById.get(w1) : null)
+                .secondPlaceTeamId(w2)
+                .secondPlaceTeamName(w2 != null ? namesById.get(w2) : null)
+                .thirdPlaceTeamId(w3)
+                .thirdPlaceTeamName(w3 != null ? namesById.get(w3) : null)
+                .completedAt(effectiveCompletedAt)
+                .completedAtEpochMs(completedAtEpochMs)
+                .hiddenFromHome(hiddenFromHome);
     }
 }

@@ -39,6 +39,8 @@ class ArenaScoringAndEliminationTest {
     @Mock private ArenaStandingRepository standingRepository;
     @Mock private ArenaAuditLogRepository auditLogRepository;
     @Mock private UserRepository userRepository;
+    @Mock private WalletRepository walletRepository;
+    @Mock private TransactionRepository transactionRepository;
     @Mock private NotificationService notificationService;
     @Mock private RealtimeEventPublisher realtimeEventPublisher;
 
@@ -65,8 +67,10 @@ class ArenaScoringAndEliminationTest {
         eliminationService = new ArenaEliminationService(
                 arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
                 arenaRoundRepository, arenaMatchRepository, participantRepository,
-                resultRepository, standingRepository, userRepository, notificationService,
-                realtimeEventPublisher, auditService, scoringService, shuffleService, objectMapper);
+                resultRepository, standingRepository, userRepository,
+                walletRepository, transactionRepository,
+                notificationService, realtimeEventPublisher, auditService,
+                scoringService, shuffleService, objectMapper);
 
         Role adminRole = new Role();
         adminRole.setName("ROLE_SUPER_ADMIN");
@@ -293,5 +297,72 @@ class ArenaScoringAndEliminationTest {
         e.setKills(10);
         e.setDeciderWinner(decider);
         return e;
+    }
+
+    @Test
+    void confirmArenaCompletionDistributesTop3PrizesAndRecordsPodium() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setName("Inferno Finals");
+        arena.setMatchMode(ArenaMatchMode.FULL_MAP);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+        arena.setPrizePool(new BigDecimal("1000.00"));
+        arena.setFirstPrize(new BigDecimal("600.00"));
+        arena.setSecondPrize(new BigDecimal("250.00"));
+        arena.setThirdPrize(new BigDecimal("150.00"));
+
+        ArenaTeam t1 = team(arena, "BooyahKings");
+        ArenaTeam t2 = team(arena, "SilverSquad");
+        ArenaTeam t3 = team(arena, "BronzeClaw");
+
+        Wallet w1 = new Wallet(); w1.setUser(t1.getCaptain()); w1.setBalance(new BigDecimal("100.00"));
+        Wallet w2 = new Wallet(); w2.setUser(t2.getCaptain()); w2.setBalance(BigDecimal.ZERO);
+        Wallet w3 = new Wallet(); w3.setUser(t3.getCaptain()); w3.setBalance(new BigDecimal("50.00"));
+
+        ArenaStanding s1 = new ArenaStanding(); s1.setArena(arena); s1.setArenaTeam(t1); s1.setTotalPoints(new BigDecimal("45.00")); s1.setBooyahs(2); s1.setKills(18);
+        ArenaStanding s2 = new ArenaStanding(); s2.setArena(arena); s2.setArenaTeam(t2); s2.setTotalPoints(new BigDecimal("32.00")); s2.setBooyahs(1); s2.setKills(12);
+        ArenaStanding s3 = new ArenaStanding(); s3.setArena(arena); s3.setArenaTeam(t3); s3.setTotalPoints(new BigDecimal("24.00")); s3.setBooyahs(0); s3.setKills(9);
+
+        ArenaRound finalRound = new ArenaRound();
+        finalRound.setId(UUID.randomUUID());
+        finalRound.setArena(arena);
+        finalRound.setRoundNo(1);
+        finalRound.setStatus(ArenaRoundStatus.COMPLETED);
+        finalRound.setProposedAdvancementJson("{\"arenaId\":\"" + arena.getId() + "\",\"roundId\":\"" + finalRound.getId() + "\",\"roundNo\":1,\"arenaCompletable\":true,\"finalLobbyNext\":false,\"proposedChampionTeamId\":\"" + t1.getId() + "\",\"advancingTeams\":[{\"arenaTeamId\":\"" + t1.getId() + "\",\"teamName\":\"BooyahKings\"},{\"arenaTeamId\":\"" + t2.getId() + "\",\"teamName\":\"SilverSquad\"},{\"arenaTeamId\":\"" + t3.getId() + "\",\"teamName\":\"BronzeClaw\"}],\"eliminatedTeams\":[]}");
+
+        when(arenaRoundRepository.findByIdAndIsDeletedFalse(finalRound.getId())).thenReturn(Optional.of(finalRound));
+        when(arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())).thenReturn(Optional.of(finalRound));
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(t1, t2, t3));
+        when(arenaTeamRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(finalRound.getId())).thenReturn(List.of());
+        when(standingRepository.findOrderedByArenaId(arena.getId())).thenReturn(List.of(s1, s2, s3));
+        when(walletRepository.findByUserId(t1.getCaptain().getId())).thenReturn(Optional.of(w1));
+        when(walletRepository.findByUserId(t2.getCaptain().getId())).thenReturn(Optional.of(w2));
+        when(walletRepository.findByUserId(t3.getCaptain().getId())).thenReturn(Optional.of(w3));
+        when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(transactionRepository.existsByPaymentReference(any())).thenReturn(false);
+
+        AdvancementConfirmRequest req = new AdvancementConfirmRequest();
+        req.setCompleteArena(true);
+
+        var completedDto = eliminationService.confirmAdvancement(finalRound.getId(), req, adminUser.getEmail());
+
+        assertEquals(ArenaStatus.ARENA_COMPLETED, completedDto.getStatus());
+        assertTrue(Boolean.TRUE.equals(completedDto.getPrizesDistributed()));
+        assertEquals("BooyahKings", completedDto.getWinnerTeamName());
+        assertEquals("SilverSquad", completedDto.getSecondPlaceTeamName());
+        assertEquals("BronzeClaw", completedDto.getThirdPlaceTeamName());
+        assertNotNull(completedDto.getCompletedAt());
+        assertEquals(new BigDecimal("700.00"), w1.getBalance());
+        assertEquals(new BigDecimal("250.00"), w2.getBalance());
+        assertEquals(new BigDecimal("200.00"), w3.getBalance());
+        verify(transactionRepository, times(3)).save(any(Transaction.class));
+
+        // Rollback must be blocked once final prizes are distributed
+        assertThrows(ResponseStatusException.class,
+                () -> eliminationService.rollbackRound(finalRound.getId(), "Mistake", adminUser.getEmail()));
     }
 }

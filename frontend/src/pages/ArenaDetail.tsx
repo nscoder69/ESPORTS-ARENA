@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Trophy, Users, Key, ShieldAlert, Copy, CheckCircle,
-  Swords, Flame, Flag, AlertTriangle, ArrowLeft, LogOut
+  Swords, Flame, Flag, AlertTriangle, ArrowLeft, LogOut,
+  ChevronDown, ChevronUp, Award
 } from 'lucide-react';
 import {
   type ArenaDto,
@@ -44,9 +45,15 @@ export default function ArenaDetail() {
   const [busy, setBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'overview' | 'my-match' | 'standings' | 'brackets'>('overview');
+  const [showCompletedDetails, setShowCompletedDetails] = useState(false);
+  const [expandedMatches, setExpandedMatches] = useState<Record<string, boolean>>({});
   const [rosterPage, setRosterPage] = useState(1);
   const [standingsPage, setStandingsPage] = useState(1);
   const [bracketMatchPages, setBracketMatchPages] = useState<Record<string, number>>({});
+
+  const toggleMatchDetails = (matchId: string) => {
+    setExpandedMatches((prev) => ({ ...prev, [matchId]: !prev[matchId] }));
+  };
 
   // Registration form controls
   const [regModeTab, setRegModeTab] = useState<'existing' | 'create' | 'invite'>('existing');
@@ -193,9 +200,30 @@ export default function ArenaDetail() {
     );
   }
 
-  const championStanding = arena.status === 'ARENA_COMPLETED'
-    ? standings.find((s) => s.teamStatus === 'CHAMPION') || standings[0]
+  const isCompleted = arena.status === 'ARENA_COMPLETED';
+  const isRegisteredUser = Boolean(myMatchView?.registered);
+  const canViewArenaDetails = !isCompleted || (isRegisteredUser && showCompletedDetails);
+
+  const championStanding = isCompleted
+    ? standings.find((s) => (arena.winnerTeamId ? s.arenaTeamId === arena.winnerTeamId : s.teamStatus === 'CHAMPION')) || standings[0]
     : null;
+  const winnerName = arena.winnerTeamName || championStanding?.teamName || null;
+  const secondStanding = isCompleted
+    ? (arena.secondPlaceTeamId ? standings.find((s) => s.arenaTeamId === arena.secondPlaceTeamId) : null) ||
+      standings.find((s) => s.teamName !== winnerName)
+    : null;
+  const secondName = arena.secondPlaceTeamName || secondStanding?.teamName || null;
+  const thirdStanding = isCompleted
+    ? (arena.thirdPlaceTeamId ? standings.find((s) => s.arenaTeamId === arena.thirdPlaceTeamId) : null) ||
+      standings.find((s) => s.teamName !== winnerName && s.teamName !== secondName)
+    : null;
+  const thirdName = arena.thirdPlaceTeamName || thirdStanding?.teamName || null;
+
+  const hasRankPrizes =
+    Number(arena.firstPrize || 0) > 0 || Number(arena.secondPrize || 0) > 0 || Number(arena.thirdPrize || 0) > 0;
+  const firstPrizeAmt = hasRankPrizes ? Number(arena.firstPrize || 0) : Number(arena.prizePool || 0);
+  const secondPrizeAmt = Number(arena.secondPrize || 0);
+  const thirdPrizeAmt = Number(arena.thirdPrize || 0);
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -238,6 +266,11 @@ export default function ArenaDetail() {
               <div className="bg-elevated/80 border border-borderColor rounded-xl p-3 text-center">
                 <span className="text-[10px] text-textSecondary font-bold uppercase block">Prize Pool</span>
                 <strong className="text-lg text-gold font-extrabold">₹{arena.prizePool}</strong>
+                {hasRankPrizes && (
+                  <span className="block text-[10px] text-textSecondary mt-0.5">
+                    1st ₹{firstPrizeAmt} • 2nd ₹{secondPrizeAmt} • 3rd ₹{thirdPrizeAmt}
+                  </span>
+                )}
               </div>
               <div className="bg-elevated/80 border border-borderColor rounded-xl p-3 text-center">
                 <span className="text-[10px] text-textSecondary font-bold uppercase block">Entry Fee</span>
@@ -252,25 +285,80 @@ export default function ArenaDetail() {
             </div>
           </div>
 
-          {/* Champion Banner */}
-          {championStanding && (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-gold/20 via-primary/10 to-gold/20 border border-gold/40 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Trophy size={26} className="text-gold shrink-0" />
-                <div>
-                  <span className="text-[10px] uppercase tracking-widest text-gold font-extrabold block">Arena Champion</span>
-                  <strong className="text-xl text-white">{championStanding.teamName}</strong>
+          {/* Completed Arena Podium: Winner (BOOYAH!), 2nd Place & 3rd Place */}
+          {isCompleted && (
+            <div className="space-y-4 pt-2 border-t border-borderColor/60">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* 1st Place — BOOYAH Winner */}
+                <div className="p-4 rounded-xl bg-gradient-to-br from-gold/25 via-primary/10 to-gold/10 border border-gold/50 space-y-1.5 shadow-gold-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-gold font-extrabold">
+                      <Trophy size={13} className="text-gold" /> 1st Place • BOOYAH!
+                    </span>
+                    {firstPrizeAmt > 0 && <span className="text-xs font-extrabold text-gold">₹{firstPrizeAmt}</span>}
+                  </div>
+                  <div className="text-lg font-display font-extrabold text-white truncate">{winnerName || 'Winner TBD'}</div>
+                  {championStanding && (
+                    <div className="text-[11px] text-textSecondary">
+                      <strong className="text-gold">{championStanding.totalPoints}</strong> pts • {championStanding.booyahs} wins • {championStanding.kills} kills
+                    </div>
+                  )}
+                </div>
+
+                {/* 2nd Place */}
+                <div className="p-4 rounded-xl bg-elevated/90 border border-zinc-400/40 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-zinc-300 font-extrabold">
+                      <Award size={13} className="text-zinc-300" /> 2nd Place
+                    </span>
+                    {secondPrizeAmt > 0 && <span className="text-xs font-extrabold text-zinc-200">₹{secondPrizeAmt}</span>}
+                  </div>
+                  <div className="text-lg font-display font-bold text-white truncate">{secondName || '—'}</div>
+                  {secondStanding && (
+                    <div className="text-[11px] text-textSecondary">
+                      <strong className="text-white">{secondStanding.totalPoints}</strong> pts • {secondStanding.booyahs} wins • {secondStanding.kills} kills
+                    </div>
+                  )}
+                </div>
+
+                {/* 3rd Place */}
+                <div className="p-4 rounded-xl bg-elevated/90 border border-amber-600/40 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-amber-400 font-extrabold">
+                      <Award size={13} className="text-amber-400" /> 3rd Place
+                    </span>
+                    {thirdPrizeAmt > 0 && <span className="text-xs font-extrabold text-amber-300">₹{thirdPrizeAmt}</span>}
+                  </div>
+                  <div className="text-lg font-display font-bold text-white truncate">{thirdName || '—'}</div>
+                  {thirdStanding && (
+                    <div className="text-[11px] text-textSecondary">
+                      <strong className="text-white">{thirdStanding.totalPoints}</strong> pts • {thirdStanding.booyahs} wins • {thirdStanding.kills} kills
+                    </div>
+                  )}
                 </div>
               </div>
-              <div className="text-right text-xs text-textSecondary">
-                <div><strong className="text-gold">{championStanding.totalPoints}</strong> pts</div>
-                <div>{championStanding.booyahs} wins • {championStanding.kills} kills</div>
-              </div>
+
+              {isRegisteredUser ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompletedDetails((prev) => !prev)}
+                    className="btn-secondary py-2 px-4 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    {showCompletedDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    {showCompletedDetails ? 'Hide Match Details' : 'Details'}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-textSecondary text-center">
+                  Arena concluded — Winners (1st Booyah, 2nd &amp; 3rd Place) shown above.
+                </p>
+              )}
             </div>
           )}
 
           {/* Eliminated Banner */}
-          {myMatchView?.eliminated && (
+          {myMatchView?.eliminated && canViewArenaDetails && (
             <div className="p-4 rounded-xl bg-secondary/15 border border-secondary/40 text-secondary flex items-center gap-3 text-xs sm:text-sm font-semibold">
               <AlertTriangle size={20} className="shrink-0" />
               <span>
@@ -281,8 +369,10 @@ export default function ArenaDetail() {
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-borderColor pb-1">
+      {canViewArenaDetails && (
+        <>
+          {/* Navigation Tabs */}
+          <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-borderColor pb-1">
         {(['overview', 'my-match', 'standings', 'brackets'] as const).map((tabKey) => {
           if (tabKey === 'my-match' && !myMatchView?.registered) return null;
           return (
@@ -515,81 +605,118 @@ export default function ArenaDetail() {
             </div>
           ) : (
             <div className="space-y-4">
-              {myMatchView.myMatches?.map((m) => (
-                <div key={m.id} className="glass-panel p-5 border border-primary/30 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded bg-primary/20 text-primary font-bold text-xs">
-                        Round {m.roundNo} • Lobby #{m.lobbyNo}
-                      </span>
-                      {m.matchKind !== 'REGULAR' && (
-                        <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-xs font-bold">
-                          {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs font-bold text-textSecondary">{m.status}</span>
-                  </div>
-
-                  {!myMatchView.eliminated && (
-                    <div className="p-4 rounded-xl bg-elevated border border-primary/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+              {myMatchView.myMatches?.map((m) => {
+                const isExpanded = Boolean(expandedMatches[`my-${m.id}`]);
+                return (
+                  <div key={m.id} className="glass-panel p-5 border border-primary/30 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Key size={16} className="text-primary" />
-                        {m.roomId ? (
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span>Room ID: <strong className="text-white font-mono text-sm">{m.roomId}</strong></span>
+                        <span className="px-2.5 py-0.5 rounded bg-primary/20 text-primary font-bold text-xs">
+                          Round {m.roundNo} • Lobby #{m.lobbyNo}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-elevated border border-borderColor/60 text-[10px] font-semibold text-textSecondary">
+                          {m.participants.length} Teams
+                        </span>
+                        {m.matchKind !== 'REGULAR' && (
+                          <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-xs font-bold">
+                            {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-bold text-textSecondary">{m.status}</span>
+                    </div>
+
+                    {!myMatchView.eliminated && (
+                      <div className="p-4 rounded-xl bg-elevated border border-primary/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Key size={16} className="text-primary shrink-0" />
+                          <span className="text-textSecondary">
+                            Room ID:{' '}
+                            <strong className="text-white font-mono text-sm inline-block min-w-[64px] border-b border-borderColor/70 pb-0.5">
+                              {m.roomId || ''}
+                            </strong>
+                          </span>
+                          {m.roomId && (
                             <button onClick={() => copyText(m.roomId!, `rid-${m.id}`)} className="text-primary hover:underline cursor-pointer">
                               {copiedId === `rid-${m.id}` ? 'Copied' : 'Copy'}
                             </button>
-                            <span>PWD: <strong className="text-white font-mono text-sm">{m.roomPassword || '-'}</strong></span>
-                            {m.roomPassword && (
-                              <button onClick={() => copyText(m.roomPassword!, `rpwd-${m.id}`)} className="text-primary hover:underline cursor-pointer">
-                                {copiedId === `rpwd-${m.id}` ? 'Copied' : 'Copy'}
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-textSecondary">Room ID & Password will appear here once Admin opens your lobby.</span>
-                        )}
-                      </div>
-
-                      {m.status !== 'DISPUTED' && m.status !== 'VERIFIED' && (
-                        <button
-                          onClick={() => handleDispute(m.id)}
-                          disabled={busy}
-                          className="px-3 py-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Flag size={12} /> Flag Dispute
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {m.disputeReason && (
-                    <p className="text-xs text-secondary flex items-center gap-1.5">
-                      <ShieldAlert size={13} /> Dispute active: {m.disputeReason}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {m.participants.map((p) => {
-                      const res = m.results.find((r) => r.arenaTeamId === p.arenaTeamId);
-                      return (
-                        <div key={p.arenaTeamId} className="flex items-center justify-between px-3 py-2 rounded bg-surfaceHighlight/60">
-                          <span className="font-semibold text-white">#{p.slotNo} {p.teamName}</span>
-                          {res ? (
-                            <span className="text-primary font-bold">
-                              {arena.matchMode === 'CLASH_SQUAD' ? `${res.roundsWon}R` : `P${res.placement ?? '-'}`} • {res.kills}K • {res.points} pts
-                            </span>
-                          ) : (
-                            <span className="text-textSecondary">Scheduled</span>
+                          )}
+                          <span className="text-textSecondary">
+                            Pass:{' '}
+                            <strong className="text-white font-mono text-sm inline-block min-w-[48px] border-b border-borderColor/70 pb-0.5">
+                              {m.roomPassword || ''}
+                            </strong>
+                          </span>
+                          {m.roomPassword && (
+                            <button onClick={() => copyText(m.roomPassword!, `rpwd-${m.id}`)} className="text-primary hover:underline cursor-pointer">
+                              {copiedId === `rpwd-${m.id}` ? 'Copied' : 'Copy'}
+                            </button>
                           )}
                         </div>
-                      );
-                    })}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleMatchDetails(`my-${m.id}`)}
+                            className="px-3 py-1.5 rounded bg-card border border-borderColor hover:border-primary/40 text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                          >
+                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            {isExpanded ? 'Hide Details' : 'Details'}
+                          </button>
+                          {m.status !== 'DISPUTED' && m.status !== 'VERIFIED' && (
+                            <button
+                              onClick={() => handleDispute(m.id)}
+                              disabled={busy}
+                              className="px-3 py-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Flag size={12} /> Flag Dispute
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {myMatchView.eliminated && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => toggleMatchDetails(`my-${m.id}`)}
+                          className="px-3 py-1.5 rounded bg-elevated border border-borderColor text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          {isExpanded ? 'Hide Details' : 'Details'}
+                        </button>
+                      </div>
+                    )}
+
+                    {m.disputeReason && (
+                      <p className="text-xs text-secondary flex items-center gap-1.5">
+                        <ShieldAlert size={13} /> Dispute active: {m.disputeReason}
+                      </p>
+                    )}
+
+                    {isExpanded && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-2 border-t border-borderColor/50">
+                        {m.participants.map((p) => {
+                          const res = m.results.find((r) => r.arenaTeamId === p.arenaTeamId);
+                          return (
+                            <div key={p.arenaTeamId} className="flex items-center justify-between px-3 py-2 rounded bg-surfaceHighlight/60">
+                              <span className="font-semibold text-white">#{p.slotNo} {p.teamName}</span>
+                              {res ? (
+                                <span className="text-primary font-bold">
+                                  {arena.matchMode === 'CLASH_SQUAD' ? `${res.roundsWon}R` : `P${res.placement ?? '-'}`} • {res.kills}K • {res.points} pts
+                                </span>
+                              ) : (
+                                <span className="text-textSecondary">Scheduled</span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -691,27 +818,66 @@ export default function ArenaDetail() {
                     <span className="text-xs text-textSecondary">{r.status}</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    {pagedMatches.map((m) => (
-                      <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
-                          <span className="text-[10px] text-textSecondary">{m.status}</span>
-                        </div>
-                        <div className="space-y-1">
-                          {m.participants.map((p) => (
-                            <div key={p.arenaTeamId} className="flex items-center justify-between">
-                              <span className={m.winnerId === p.arenaTeamId ? 'text-gold font-bold' : 'text-textSecondary'}>
-                                #{p.slotNo} {p.teamName} {m.winnerId === p.arenaTeamId ? '★' : ''}
+                    {pagedMatches.map((m) => {
+                      const isExpanded = Boolean(expandedMatches[`brk-${m.id}`]);
+                      const myLobby = myMatchView?.myMatches?.find((mm) => mm.id === m.id);
+                      const shownRoomId = myLobby?.roomId || m.roomId || '';
+                      const shownPwd = myLobby?.roomPassword || m.roomPassword || '';
+                      return (
+                        <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
+                              <span className="px-1.5 py-0.5 rounded bg-elevated border border-borderColor/60 text-[10px] text-textSecondary">
+                                {m.participants.length} Teams
                               </span>
-                              {(() => {
-                                const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
-                                return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
-                              })()}
                             </div>
-                          ))}
+                            <span className="text-[10px] text-textSecondary">{m.status}</span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-elevated/60 border border-borderColor/50 rounded px-2.5 py-1.5">
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-textSecondary">
+                              <span>
+                                Room ID:{' '}
+                                <strong className="font-mono text-white inline-block min-w-[48px] border-b border-borderColor/70 pb-0.5">
+                                  {shownRoomId}
+                                </strong>
+                              </span>
+                              <span>
+                                Pass:{' '}
+                                <strong className="font-mono text-white inline-block min-w-[40px] border-b border-borderColor/70 pb-0.5">
+                                  {shownPwd}
+                                </strong>
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleMatchDetails(`brk-${m.id}`)}
+                              className="px-2.5 py-1 rounded bg-card border border-borderColor hover:border-primary/40 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                            >
+                              {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                              {isExpanded ? 'Hide Details' : 'Details'}
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="space-y-1 pt-2 border-t border-borderColor/50">
+                              {m.participants.map((p) => (
+                                <div key={p.arenaTeamId} className="flex items-center justify-between">
+                                  <span className={m.winnerId === p.arenaTeamId ? 'text-gold font-bold' : 'text-textSecondary'}>
+                                    #{p.slotNo} {p.teamName} {m.winnerId === p.arenaTeamId ? '★' : ''}
+                                  </span>
+                                  {(() => {
+                                    const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
+                                    return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
+                                  })()}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <Pagination
                     currentPage={safeMPage}
@@ -724,6 +890,8 @@ export default function ArenaDetail() {
             })
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

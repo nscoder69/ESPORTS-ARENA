@@ -272,6 +272,11 @@ export default function AdminArenasTab() {
                 <div>
                   <span className="text-[10px] uppercase text-textSecondary block">Entry / Prize Pool</span>
                   <strong className="text-gold">₹{selectedArena.entryFee} / ₹{selectedArena.prizePool}</strong>
+                  {(Number(selectedArena.firstPrize || 0) > 0 || Number(selectedArena.secondPrize || 0) > 0 || Number(selectedArena.thirdPrize || 0) > 0) && (
+                    <span className="block text-[10px] text-textSecondary mt-0.5">
+                      1st: ₹{selectedArena.firstPrize || 0} • 2nd: ₹{selectedArena.secondPrize || 0} • 3rd: ₹{selectedArena.thirdPrize || 0}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] uppercase text-textSecondary block">Teams Cap</span>

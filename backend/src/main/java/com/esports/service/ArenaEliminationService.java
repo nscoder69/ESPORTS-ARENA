@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -27,6 +28,8 @@ public class ArenaEliminationService {
     private final ArenaMatchResultRepository resultRepository;
     private final ArenaStandingRepository standingRepository;
     private final UserRepository userRepository;
+    private final WalletRepository walletRepository;
+    private final TransactionRepository transactionRepository;
     private final NotificationService notificationService;
     private final RealtimeEventPublisher realtimeEventPublisher;
     private final ArenaAuditService auditService;
@@ -243,15 +246,37 @@ public class ArenaEliminationService {
         }
 
         if (finishArena) {
-            if (championId != null && teamMap.containsKey(championId)) {
-                ArenaTeam champ = teamMap.get(championId);
-                champ.setStatus(ArenaTeamStatus.CHAMPION);
-                arenaTeamRepository.save(champ);
-                safeNotify(champ.getCaptain(),
+            List<ArenaTeam> podium = resolveFinalPodium(arena, round, roundMatches, arenaTeams, championId);
+            ArenaTeam first = !podium.isEmpty() ? podium.get(0) : null;
+            ArenaTeam second = podium.size() > 1 ? podium.get(1) : null;
+            ArenaTeam third = podium.size() > 2 ? podium.get(2) : null;
+
+            if (first != null) {
+                first.setStatus(ArenaTeamStatus.CHAMPION);
+                arenaTeamRepository.save(first);
+                safeNotify(first.getCaptain(),
                         "Arena Champion: " + arena.getName(),
-                        "Congratulations! '" + champ.getTeamName() + "' is Champion of '" + arena.getName() + "'!");
+                        "BOOYAH! '" + first.getTeamName() + "' won 1st Place in '" + arena.getName() + "'!");
+            }
+            if (second != null) {
+                safeNotify(second.getCaptain(),
+                        "2nd Place Finish: " + arena.getName(),
+                        "Great run! '" + second.getTeamName() + "' finished 2nd in '" + arena.getName() + "'!");
+            }
+            if (third != null) {
+                safeNotify(third.getCaptain(),
+                        "3rd Place Finish: " + arena.getName(),
+                        "Well played! '" + third.getTeamName() + "' finished 3rd in '" + arena.getName() + "'!");
+            }
+
+            arena.setWinnerTeamId(first != null ? first.getId() : null);
+            arena.setSecondPlaceTeamId(second != null ? second.getId() : null);
+            arena.setThirdPlaceTeamId(third != null ? third.getId() : null);
+            if (arena.getCompletedAt() == null) {
+                arena.setCompletedAt(LocalDateTime.now());
             }
             arena.setStatus(ArenaStatus.ARENA_COMPLETED);
+            distributeArenaPrizes(arena, first, second, third);
         } else {
             arena.setStatus(ArenaStatus.ROUND_COMPLETED);
         }
@@ -261,14 +286,16 @@ public class ArenaEliminationService {
                 isOverridden ? "ADVANCEMENT_OVERRIDDEN" : "ADVANCEMENT_CONFIRMED",
                 Map.of("proposedAdvancing", proposedAdvIds.size(), "proposedEliminated", proposedElimIds.size()),
                 Map.of("confirmedAdvancing", chosenAdvIds.size(), "confirmedEliminated", chosenElimIds.size(),
-                        "arenaCompleted", finishArena, "championId", String.valueOf(championId)),
+                        "arenaCompleted", finishArena, "championId", String.valueOf(saved.getWinnerTeamId()),
+                        "prizesDistributed", Boolean.TRUE.equals(saved.getPrizesDistributed())),
                 req != null ? req.getOverrideReason() : null);
 
-        realtimeEventPublisher.publishArenaUpdate(saved.getId(), "ARENA_ADVANCEMENT_CONFIRMED",
-                Map.of("roundNo", round.getRoundNo(), "arenaCompleted", finishArena, "roundCount", roundMatches.size()));
-        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", Map.of("id", saved.getId(), "status", saved.getStatus()));
+        ArenaDto savedDto = arenaDtoForAdmin(saved);
+        realtimeEventPublisher.publishArenaUpdate(saved.getId(),
+                finishArena ? "ARENA_COMPLETED" : "ARENA_ADVANCEMENT_CONFIRMED", savedDto);
+        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", savedDto);
 
-        return arenaDtoForAdmin(saved);
+        return savedDto;
     }
 
     @Transactional
@@ -281,6 +308,11 @@ public class ArenaEliminationService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Round not found"));
         Arena arena = arenaRepository.findByIdForUpdate(round.getArena().getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+
+        if (arena.getStatus() == ArenaStatus.ARENA_COMPLETED && Boolean.TRUE.equals(arena.getPrizesDistributed())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cannot roll back final round after Arena prizes have been distributed to player wallets");
+        }
 
         ArenaRound latest = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No rounds found"));
@@ -348,6 +380,10 @@ public class ArenaEliminationService {
         arenaRoundRepository.delete(round);
 
         long remainingRounds = arenaRoundRepository.countByArenaIdAndIsDeletedFalse(arena.getId());
+        arena.setWinnerTeamId(null);
+        arena.setSecondPlaceTeamId(null);
+        arena.setThirdPlaceTeamId(null);
+        arena.setCompletedAt(null);
         arena.setStatus(remainingRounds > 0 ? ArenaStatus.ROUND_COMPLETED : ArenaStatus.MODE_SELECTED);
         Arena saved = arenaRepository.save(arena);
 
@@ -369,7 +405,7 @@ public class ArenaEliminationService {
                 .filter(t -> t.getStatus() == ArenaTeamStatus.ACTIVE || t.getStatus() == ArenaTeamStatus.FINALIST)
                 .toList();
 
-        List<ArenaStanding> standings = standingRepository.findOrderedByArenaId(arena.getId());
+        List<ArenaStanding> standings = new ArrayList<>(standingRepository.findOrderedByArenaId(arena.getId()));
         standings.sort(ArenaScoringService.standingComparator());
         Map<UUID, ArenaStanding> standingMap = standings.stream()
                 .collect(Collectors.toMap(s -> s.getArenaTeam().getId(), s -> s));
@@ -628,6 +664,128 @@ public class ArenaEliminationService {
                 .build();
     }
 
+    private List<ArenaTeam> resolveFinalPodium(
+            Arena arena,
+            ArenaRound finalRound,
+            List<ArenaMatch> roundMatches,
+            List<ArenaTeam> allTeams,
+            UUID championId) {
+        if (allTeams.isEmpty()) return List.of();
+        Set<UUID> finalParticipantIds = new HashSet<>();
+        for (ArenaMatch m : roundMatches) {
+            for (ArenaMatchParticipant p : participantRepository.findByMatchIdOrderBySlotNoAsc(m.getId())) {
+                if (p.getArenaTeam() != null) {
+                    finalParticipantIds.add(p.getArenaTeam().getId());
+                }
+            }
+        }
+        Map<UUID, BigDecimal> roundPointsMap = computeRoundPointsMap(roundMatches);
+        Map<UUID, ArenaStanding> standingMap = new HashMap<>();
+        for (ArenaStanding s : standingRepository.findOrderedByArenaId(arena.getId())) {
+            if (s.getArenaTeam() != null) {
+                standingMap.put(s.getArenaTeam().getId(), s);
+            }
+        }
+        Comparator<ArenaStanding> standingCmp = ArenaScoringService.standingComparator();
+        boolean isElimination = arena.getAdvancementType() == ArenaAdvancementType.ELIMINATION;
+
+        return allTeams.stream()
+                .sorted((a, b) -> {
+                    boolean aChamp = Objects.equals(a.getId(), championId);
+                    boolean bChamp = Objects.equals(b.getId(), championId);
+                    if (aChamp != bChamp) return aChamp ? -1 : 1;
+
+                    if (isElimination) {
+                        boolean aFinal = finalParticipantIds.contains(a.getId());
+                        boolean bFinal = finalParticipantIds.contains(b.getId());
+                        if (aFinal != bFinal) return aFinal ? -1 : 1;
+
+                        int rpCmp = roundPointsMap.getOrDefault(b.getId(), BigDecimal.ZERO)
+                                .compareTo(roundPointsMap.getOrDefault(a.getId(), BigDecimal.ZERO));
+                        if (rpCmp != 0) return rpCmp;
+
+                        int aElim = a.getEliminatedInRound() != null ? a.getEliminatedInRound() : Integer.MAX_VALUE;
+                        int bElim = b.getEliminatedInRound() != null ? b.getEliminatedInRound() : Integer.MAX_VALUE;
+                        if (aElim != bElim) return Integer.compare(bElim, aElim);
+                    }
+
+                    ArenaStanding sa = standingMap.get(a.getId());
+                    ArenaStanding sb = standingMap.get(b.getId());
+                    if (sa != null && sb != null) {
+                        int sCmp = standingCmp.compare(sa, sb);
+                        if (sCmp != 0) return sCmp;
+                    } else if (sa != null || sb != null) {
+                        return sa != null ? -1 : 1;
+                    }
+
+                    int rpFallback = roundPointsMap.getOrDefault(b.getId(), BigDecimal.ZERO)
+                            .compareTo(roundPointsMap.getOrDefault(a.getId(), BigDecimal.ZERO));
+                    if (rpFallback != 0) return rpFallback;
+                    return 0;
+                })
+                .limit(3)
+                .toList();
+    }
+
+    private void distributeArenaPrizes(Arena arena, ArenaTeam first, ArenaTeam second, ArenaTeam third) {
+        BigDecimal firstAmt = positiveOrZero(arena.getFirstPrize());
+        BigDecimal secondAmt = positiveOrZero(arena.getSecondPrize());
+        BigDecimal thirdAmt = positiveOrZero(arena.getThirdPrize());
+        BigDecimal pool = positiveOrZero(arena.getPrizePool());
+        if (firstAmt.compareTo(BigDecimal.ZERO) <= 0
+                && secondAmt.compareTo(BigDecimal.ZERO) <= 0
+                && thirdAmt.compareTo(BigDecimal.ZERO) <= 0
+                && pool.compareTo(BigDecimal.ZERO) > 0) {
+            firstAmt = pool;
+        }
+        creditRankPrize(arena, 1, first, firstAmt);
+        creditRankPrize(arena, 2, second, secondAmt);
+        creditRankPrize(arena, 3, third, thirdAmt);
+        arena.setPrizesDistributed(true);
+    }
+
+    private void creditRankPrize(Arena arena, int rank, ArenaTeam team, BigDecimal amount) {
+        if (team == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || team.getCaptain() == null) {
+            return;
+        }
+        String ref = "ARENA_PRIZE_" + arena.getId().toString().substring(0, 8)
+                + "_R" + rank + "_" + team.getId().toString().substring(0, 8);
+        if (transactionRepository.existsByPaymentReference(ref)) {
+            return;
+        }
+        User captain = team.getCaptain();
+        Wallet wallet = walletRepository.findByUserId(captain.getId()).orElseGet(() -> {
+            Wallet w = new Wallet();
+            w.setUser(captain);
+            w.setBalance(BigDecimal.ZERO);
+            return w;
+        });
+        BigDecimal currentBal = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
+        wallet.setBalance(currentBal.add(amount));
+        Wallet savedWallet = walletRepository.save(wallet);
+
+        Transaction tx = new Transaction();
+        tx.setWallet(savedWallet);
+        tx.setAmount(amount);
+        tx.setTransactionType(TransactionType.PRIZE);
+        tx.setStatus(TransactionStatus.SUCCESS);
+        tx.setPaymentReference(ref);
+        tx.setDescription("Arena Prize Won (Rank #" + rank + "): " + arena.getName() + " [" + team.getTeamName() + "]");
+        transactionRepository.save(tx);
+
+        realtimeEventPublisher.publishUserWalletUpdate(
+                captain.getEmail(),
+                savedWallet.getBalance(),
+                "Prize of ₹" + amount + " credited for Rank #" + rank + " in " + arena.getName());
+        safeNotify(captain,
+                "Arena Prize Credited: ₹" + amount,
+                "₹" + amount + " has been credited to your wallet for finishing #" + rank + " in '" + arena.getName() + "'!");
+    }
+
+    private BigDecimal positiveOrZero(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0 ? value : BigDecimal.ZERO;
+    }
+
     private void safeNotify(User user, String title, String msg) {
         try {
             if (user != null) {
@@ -641,7 +799,7 @@ public class ArenaEliminationService {
         long activeCount = teams.stream().filter(t -> t.getStatus() != ArenaTeamStatus.ELIMINATED).count();
         Integer roundNo = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())
                 .map(ArenaRound::getRoundNo).orElse(0);
-        return ArenaDto.builder()
+        ArenaDto.ArenaDtoBuilder builder = ArenaDto.builder()
                 .id(arena.getId())
                 .name(arena.getName())
                 .description(arena.getDescription())
@@ -665,7 +823,8 @@ public class ArenaEliminationService {
                 .scoringConfig(auditService.parseScoringConfig(arena.getScoringConfigJson()))
                 .eliminationRules(auditService.parseEliminationRules(arena.getRulesJson()))
                 .registeredTeamCount((long) teams.size())
-                .activeTeamCount(activeCount)
-                .build();
+                .activeTeamCount(activeCount);
+        auditService.applyPrizeAndCompletionFields(arena, teams, builder);
+        return builder.build();
     }
 }

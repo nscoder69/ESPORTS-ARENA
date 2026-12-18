@@ -129,6 +129,12 @@ public class RealtimeEventPublisher {
             if (matchId != null) {
                 messagingTemplate.convertAndSend("/topic/arenas/matches/" + matchId, event);
             }
+            RealtimeEventDto refreshEvent = RealtimeEventDto.builder()
+                    .type("ARENA_ROOM_UPDATED")
+                    .message("Match room updated")
+                    .data(java.util.Map.of("arenaId", arenaId, "matchId", String.valueOf(matchId)))
+                    .build();
+            messagingTemplate.convertAndSend("/topic/arenas", refreshEvent);
         } catch (Exception e) {
             log.error("Failed to publish arena room update for match {}", matchId, e);
         }

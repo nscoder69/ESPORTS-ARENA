@@ -80,8 +80,10 @@ class ArenaLifecycleAndSecurityTest {
         eliminationService = new ArenaEliminationService(
                 arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
                 arenaRoundRepository, arenaMatchRepository, participantRepository,
-                resultRepository, standingRepository, userRepository, notificationService,
-                realtimeEventPublisher, auditService, scoringService, shuffleService, objectMapper);
+                resultRepository, standingRepository, userRepository,
+                walletRepository, transactionRepository,
+                notificationService, realtimeEventPublisher, auditService,
+                scoringService, shuffleService, objectMapper);
 
         Role playerRole = new Role();
         playerRole.setName("ROLE_PLAYER");
@@ -222,6 +224,8 @@ class ArenaLifecycleAndSecurityTest {
         createReq.setTeamType(ArenaTeamType.SQUAD);
         createReq.setMatchMode(ArenaMatchMode.FULL_MAP);
         createReq.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        createReq.setFirstPrize(new BigDecimal("500"));
+        createReq.setPrizePool(new BigDecimal("500"));
         createReq.setPublishNow(true);
 
         when(arenaRepository.save(any(Arena.class))).thenAnswer(inv -> {
@@ -241,6 +245,8 @@ class ArenaLifecycleAndSecurityTest {
         persisted.setMatchMode(ArenaMatchMode.FULL_MAP);
         persisted.setAdvancementType(ArenaAdvancementType.ELIMINATION);
         persisted.setStatus(ArenaStatus.REGISTRATION_OPEN);
+        persisted.setFirstPrize(new BigDecimal("500"));
+        persisted.setPrizePool(new BigDecimal("500"));
         when(arenaRepository.findByIdForUpdate(created.getId())).thenReturn(Optional.of(persisted));
 
         ArenaCreateRequest editWithoutPosterChange = new ArenaCreateRequest();
@@ -255,5 +261,36 @@ class ArenaLifecycleAndSecurityTest {
         ArenaDto uploaded = arenaService.uploadPoster(created.getId(), file, "admin@gmail.com");
         assertEquals(multipartUrl, uploaded.getPosterUrl());
         verify(realtimeEventPublisher, atLeastOnce()).publishAdminUpdate(eq("ARENA_UPDATED"), any(ArenaDto.class));
+    }
+
+    @Test
+    void createRequiresPrizeAndCompletedArenaHidesFromHomeAfter12Hours() {
+        ArenaCreateRequest noPrizeReq = new ArenaCreateRequest();
+        noPrizeReq.setName("Zero Prize Arena");
+        noPrizeReq.setTeamType(ArenaTeamType.SOLO);
+        noPrizeReq.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        noPrizeReq.setPrizePool(BigDecimal.ZERO);
+        assertThrows(ResponseStatusException.class,
+                () -> arenaService.createArena(noPrizeReq, null, "admin@gmail.com"));
+
+        Arena recentCompleted = new Arena();
+        recentCompleted.setId(UUID.randomUUID());
+        recentCompleted.setName("Recent Arena");
+        recentCompleted.setTeamType(ArenaTeamType.SQUAD);
+        recentCompleted.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        recentCompleted.setStatus(ArenaStatus.ARENA_COMPLETED);
+        recentCompleted.setCompletedAt(java.time.LocalDateTime.now().minusHours(5));
+        when(arenaRepository.findByIdAndIsDeletedFalse(recentCompleted.getId())).thenReturn(Optional.of(recentCompleted));
+        assertFalse(Boolean.TRUE.equals(arenaService.getArenaById(recentCompleted.getId(), "player@gmail.com").getHiddenFromHome()));
+
+        Arena expiredCompleted = new Arena();
+        expiredCompleted.setId(UUID.randomUUID());
+        expiredCompleted.setName("Old Arena");
+        expiredCompleted.setTeamType(ArenaTeamType.SQUAD);
+        expiredCompleted.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        expiredCompleted.setStatus(ArenaStatus.ARENA_COMPLETED);
+        expiredCompleted.setCompletedAt(java.time.LocalDateTime.now().minusHours(13));
+        when(arenaRepository.findByIdAndIsDeletedFalse(expiredCompleted.getId())).thenReturn(Optional.of(expiredCompleted));
+        assertTrue(Boolean.TRUE.equals(arenaService.getArenaById(expiredCompleted.getId(), "player@gmail.com").getHiddenFromHome()));
     }
 }

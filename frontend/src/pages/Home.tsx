@@ -16,6 +16,7 @@ export default function Home() {
   const [arenas, setArenas] = useState<ArenaDto[]>([]);
   const [activeArenaIdx, setActiveArenaIdx] = useState(0);
   const [brokenPosters, setBrokenPosters] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const navigate = useNavigate();
 
   const fetchArenas = async () => {
@@ -36,7 +37,11 @@ export default function Home() {
     }
     const handleArenaEvent = () => fetchArenas();
     window.addEventListener('arenasUpdated', handleArenaEvent);
-    return () => window.removeEventListener('arenasUpdated', handleArenaEvent);
+    const ticker = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => {
+      window.removeEventListener('arenasUpdated', handleArenaEvent);
+      window.clearInterval(ticker);
+    };
   }, []);
 
   const fetchTournaments = async () => {
@@ -58,7 +63,15 @@ export default function Home() {
     t => t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD'
   ).slice(0, 3);
 
-  const orderedArenas = [...arenas].sort(
+  const visibleHomeArenas = arenas.filter((a) => {
+    if (a.hiddenFromHome) return false;
+    if (a.status === 'ARENA_COMPLETED' && a.completedAtEpochMs) {
+      return nowMs - a.completedAtEpochMs < 12 * 60 * 60 * 1000;
+    }
+    return true;
+  });
+
+  const orderedArenas = [...visibleHomeArenas].sort(
     (a, b) => Number(Boolean(b.posterUrl)) - Number(Boolean(a.posterUrl))
   );
   const featuredArena = orderedArenas.length > 0 ? orderedArenas[activeArenaIdx % orderedArenas.length] : null;
@@ -348,7 +361,7 @@ export default function Home() {
 
       {/* Hero Section */}
       <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-12 pb-16 text-center">
-        {arenas.length > 0 && <div className="text-left mb-10">{renderArenaShowcase()}</div>}
+        {featuredArena && <div className="text-left mb-10">{renderArenaShowcase()}</div>}
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}

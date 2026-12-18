@@ -89,6 +89,9 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
   const [posterError, setPosterError] = useState<string | null>(null);
   const [entryFee, setEntryFee] = useState('50');
   const [prizePool, setPrizePool] = useState('1000');
+  const [firstPrize, setFirstPrize] = useState('600');
+  const [secondPrize, setSecondPrize] = useState('250');
+  const [thirdPrize, setThirdPrize] = useState('150');
   const [minLevel, setMinLevel] = useState('1');
   const [minTeams, setMinTeams] = useState('4');
   const [maxTeams, setMaxTeams] = useState('');
@@ -125,6 +128,9 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setPosterPreview(editingArena.posterUrl ? getImageUrl(editingArena.posterUrl) : null);
       setEntryFee(String(editingArena.entryFee));
       setPrizePool(String(editingArena.prizePool));
+      setFirstPrize(String(editingArena.firstPrize ?? editingArena.prizePool ?? 0));
+      setSecondPrize(String(editingArena.secondPrize ?? 0));
+      setThirdPrize(String(editingArena.thirdPrize ?? 0));
       setMinLevel(String(editingArena.minLevel));
       setMinTeams(String(editingArena.minTeams));
       setMaxTeams(editingArena.maxTeams ? String(editingArena.maxTeams) : '');
@@ -149,6 +155,9 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setPosterPreview(null);
       setEntryFee('50');
       setPrizePool('1000');
+      setFirstPrize('600');
+      setSecondPrize('250');
+      setThirdPrize('150');
       setMinLevel('1');
       setMinTeams('4');
       setMaxTeams('');
@@ -226,10 +235,29 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
 
   const totalRuleSubSteps = getTotalRuleSubSteps();
 
+  const validatePrizes = (): string | null => {
+    const p1 = Number(firstPrize || 0);
+    const p2 = Number(secondPrize || 0);
+    const p3 = Number(thirdPrize || 0);
+    const pool = Number(prizePool || 0);
+    if (p1 < 0 || p2 < 0 || p3 < 0 || pool < 0) return 'Prize amounts cannot be negative.';
+    const sum = p1 + p2 + p3;
+    if (sum <= 0 && pool <= 0) return 'Please mention Arena prize amounts (1st Prize / Prize Pool must be > ₹0).';
+    if (pool > 0 && sum > pool) return 'Sum of 1st + 2nd + 3rd prizes cannot exceed Total Prize Pool.';
+    return null;
+  };
+
   const handleNext = () => {
-    if (step === 1 && !name.trim()) {
-      alert('Please enter an Arena Title first.');
-      return;
+    if (step === 1) {
+      if (!name.trim()) {
+        alert('Please enter an Arena Title first.');
+        return;
+      }
+      const prizeErr = validatePrizes();
+      if (prizeErr) {
+        alert(prizeErr);
+        return;
+      }
     }
     if (step === 2) {
       setRuleSubStep(1);
@@ -271,8 +299,18 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setStep(1);
       return;
     }
+    const prizeErr = validatePrizes();
+    if (prizeErr) {
+      alert(prizeErr);
+      setStep(1);
+      return;
+    }
     setBusy(true);
     try {
+      const p1 = Number(firstPrize || 0);
+      const p2 = Number(secondPrize || 0);
+      const p3 = Number(thirdPrize || 0);
+      const computedPool = Math.max(Number(prizePool || 0), p1 + p2 + p3);
       const payload: ArenaCreateRequest = {
         name: name.trim(),
         description: description.trim(),
@@ -281,7 +319,10 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
         matchMode: matchMode || undefined,
         advancementType,
         entryFee: Number(entryFee || 0),
-        prizePool: Number(prizePool || 0),
+        prizePool: computedPool,
+        firstPrize: p1,
+        secondPrize: p2,
+        thirdPrize: p3,
         minLevel: Number(minLevel || 1),
         minTeams: Number(minTeams || 2),
         maxTeams: maxTeams ? Number(maxTeams) : null,
@@ -448,10 +489,52 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                 />
               </div>
               <div>
-                <label className="text-textSecondary font-bold block mb-1">Prize Pool (₹)</label>
+                <label className="text-textSecondary font-bold block mb-1">1st Prize (Winner / Booyah) (₹) *</label>
                 <input
                   type="number"
                   min={0}
+                  value={firstPrize}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFirstPrize(val);
+                    setPrizePool(String(Number(val || 0) + Number(secondPrize || 0) + Number(thirdPrize || 0)));
+                  }}
+                  className="input-field w-full"
+                />
+              </div>
+              <div>
+                <label className="text-textSecondary font-bold block mb-1">2nd Place Prize (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={secondPrize}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSecondPrize(val);
+                    setPrizePool(String(Number(firstPrize || 0) + Number(val || 0) + Number(thirdPrize || 0)));
+                  }}
+                  className="input-field w-full"
+                />
+              </div>
+              <div>
+                <label className="text-textSecondary font-bold block mb-1">3rd Place Prize (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={thirdPrize}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setThirdPrize(val);
+                    setPrizePool(String(Number(firstPrize || 0) + Number(secondPrize || 0) + Number(val || 0)));
+                  }}
+                  className="input-field w-full"
+                />
+              </div>
+              <div>
+                <label className="text-textSecondary font-bold block mb-1">Total Prize Pool (₹) *</label>
+                <input
+                  type="number"
+                  min={1}
                   value={prizePool}
                   onChange={(e) => setPrizePool(e.target.value)}
                   className="input-field w-full"
@@ -1003,7 +1086,10 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                   </p>
                   <div className="flex flex-wrap gap-3 mt-2 text-textSecondary">
                     <span>Fee: <strong className="text-white">₹{entryFee || 0}</strong></span>
-                    <span>Prize: <strong className="text-gold">₹{prizePool || 0}</strong></span>
+                    <span>Total Prize: <strong className="text-gold">₹{prizePool || 0}</strong></span>
+                    <span>
+                      Breakdown: <strong className="text-gold">1st ₹{firstPrize || 0}</strong> • 2nd ₹{secondPrize || 0} • 3rd ₹{thirdPrize || 0}
+                    </span>
                     <span>Min Lvl: <strong className="text-white">{minLevel}</strong></span>
                     {matchMode === 'FULL_MAP' && <span>Lobby: <strong className="text-white">{lobbySize} teams</strong></span>}
                     {matchMode === 'CLASH_SQUAD' && (
