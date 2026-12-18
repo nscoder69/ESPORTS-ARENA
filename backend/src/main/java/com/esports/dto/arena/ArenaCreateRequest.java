@@ -35,5 +35,6 @@ public class ArenaCreateRequest {
     private ArenaEliminationRules eliminationRules;
     private LocalDateTime regOpenAt;
     private LocalDateTime regCloseAt;
+    private LocalDateTime startAt;
     private Boolean publishNow = false;
 }

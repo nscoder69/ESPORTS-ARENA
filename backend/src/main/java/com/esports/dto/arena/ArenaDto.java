@@ -52,6 +52,10 @@ public class ArenaDto {
     private ArenaEliminationRules eliminationRules;
     private LocalDateTime regOpenAt;
     private LocalDateTime regCloseAt;
+    private LocalDateTime startAt;
+    private LocalDateTime myMatchScheduledAt;
+    private Integer myMatchRoundNo;
+    private Integer myMatchLobbyNo;
     private Long registeredTeamCount;
     private Long activeTeamCount;
     private LocalDateTime createdAt;

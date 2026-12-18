@@ -586,6 +586,7 @@ public class ArenaServiceImpl implements ArenaService {
 
         if (req.getRegOpenAt() != null) arena.setRegOpenAt(req.getRegOpenAt());
         if (req.getRegCloseAt() != null) arena.setRegCloseAt(req.getRegCloseAt());
+        if (req.getStartAt() != null) arena.setStartAt(req.getStartAt());
     }
 
     private User requireVerifiedPlayer(String email) {
@@ -785,6 +786,9 @@ public class ArenaServiceImpl implements ArenaService {
         UUID myTeamId = null;
         String myStatus = null;
         Integer myElimRound = null;
+        LocalDateTime myMatchScheduledAt = null;
+        Integer myMatchRoundNo = null;
+        Integer myMatchLobbyNo = null;
 
         if (userEmail != null && !userEmail.isBlank()) {
             User user = userRepository.findByEmail(userEmail).orElse(null);
@@ -797,6 +801,12 @@ public class ArenaServiceImpl implements ArenaService {
                     myTeamId = membership.getArenaTeam().getId();
                     myStatus = membership.getArenaTeam().getStatus().name();
                     myElimRound = membership.getArenaTeam().getEliminatedInRound();
+                    ArenaMatch scheduledMatch = auditService.findLatestScheduledMatchForTeam(myTeamId).orElse(null);
+                    if (scheduledMatch != null) {
+                        myMatchScheduledAt = scheduledMatch.getScheduledAt();
+                        myMatchRoundNo = scheduledMatch.getRound().getRoundNo();
+                        myMatchLobbyNo = scheduledMatch.getLobbyNo();
+                    }
                 }
             }
         }
@@ -826,6 +836,9 @@ public class ArenaServiceImpl implements ArenaService {
                 .eliminationRules(auditService.parseEliminationRules(arena.getRulesJson()))
                 .regOpenAt(arena.getRegOpenAt())
                 .regCloseAt(arena.getRegCloseAt())
+                .myMatchScheduledAt(myMatchScheduledAt)
+                .myMatchRoundNo(myMatchRoundNo)
+                .myMatchLobbyNo(myMatchLobbyNo)
                 .registeredTeamCount(regCount)
                 .activeTeamCount(activeCount)
                 .createdAt(arena.getCreatedAt())

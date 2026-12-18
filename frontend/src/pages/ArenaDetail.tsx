@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   Trophy, Users, Key, ShieldAlert, Copy, CheckCircle,
   Swords, Flame, Flag, AlertTriangle, ArrowLeft, LogOut,
-  ChevronDown, ChevronUp, Award
+  ChevronDown, ChevronUp, Award, Calendar
 } from 'lucide-react';
 import {
   type ArenaDto,
@@ -27,6 +27,8 @@ import { getImageUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Pagination from '../components/Pagination';
 import { paginateItems } from '../utils/pagination';
+import ArenaCountdown from '../components/ArenaCountdown';
+import { formatArenaDateTime } from '../utils/arenaDate';
 
 export default function ArenaDetail() {
   const { id } = useParams<{ id: string }>();
@@ -203,6 +205,10 @@ export default function ArenaDetail() {
   const isCompleted = arena.status === 'ARENA_COMPLETED';
   const isRegisteredUser = Boolean(myMatchView?.registered);
   const canViewArenaDetails = !isCompleted || (isRegisteredUser && showCompletedDetails);
+  const myActiveScheduledMatch =
+    isRegisteredUser && !myMatchView?.eliminated
+      ? myMatchView?.myMatches?.find((m) => m.isSchedulePublished && m.scheduledAt) || null
+      : null;
 
   const championStanding = isCompleted
     ? standings.find((s) => (arena.winnerTeamId ? s.arenaTeamId === arena.winnerTeamId : s.teamStatus === 'CHAMPION')) || standings[0]
@@ -259,7 +265,40 @@ export default function ArenaDetail() {
                 )}
               </div>
               <h1 className="text-3xl sm:text-4xl font-display font-extrabold text-white">{arena.name}</h1>
+              {arena.startAt && (
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <Calendar size={14} />
+                  <span>Starts: {formatArenaDateTime(arena.startAt)}</span>
+                </div>
+              )}
               {arena.description && <p className="text-sm text-textSecondary max-w-2xl">{arena.description}</p>}
+              {isRegisteredUser && !isCompleted && arena.status !== 'CANCELLED' && (
+                <div className="pt-2">
+                  {myActiveScheduledMatch?.scheduledAt ? (
+                    <ArenaCountdown
+                      targetIso={myActiveScheduledMatch.scheduledAt}
+                      label={`Round ${myActiveScheduledMatch.roundNo} • Lobby #${myActiveScheduledMatch.lobbyNo} Starts In`}
+                      completedLabel="Match Time Reached • Check Room Details"
+                    />
+                  ) : arena.status === 'REGISTRATION_OPEN' && arena.startAt ? (
+                    <ArenaCountdown
+                      targetIso={arena.startAt}
+                      label="Tournament Starts In"
+                      completedLabel="Tournament Starting"
+                    />
+                  ) : arena.startAt && new Date(arena.startAt).getTime() > Date.now() ? (
+                    <ArenaCountdown
+                      targetIso={arena.startAt}
+                      label="Tournament Starts In"
+                      completedLabel="Started • Awaiting Match Schedule"
+                    />
+                  ) : !myMatchView?.eliminated && arena.status !== 'REGISTRATION_OPEN' ? (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-elevated border border-borderColor text-xs font-semibold text-textSecondary">
+                      Awaiting match schedule from Admin — countdown begins once scheduled.
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
@@ -626,6 +665,22 @@ export default function ArenaDetail() {
                       <span className="text-xs font-bold text-textSecondary">{m.status}</span>
                     </div>
 
+                    {m.isSchedulePublished && m.scheduledAt && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-primary/10 border border-primary/30 rounded-xl px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                          <Calendar size={13} /> Scheduled: {formatArenaDateTime(m.scheduledAt)}
+                        </span>
+                        {!myMatchView.eliminated && !isCompleted && (
+                          <ArenaCountdown
+                            targetIso={m.scheduledAt}
+                            label="Match In"
+                            completedLabel="Match Time Reached"
+                            compact
+                          />
+                        )}
+                      </div>
+                    )}
+
                     {!myMatchView.eliminated && (
                       <div className="p-4 rounded-xl bg-elevated border border-primary/30 flex flex-wrap items-center justify-between gap-3 text-xs">
                         <div className="flex flex-wrap items-center gap-3">
@@ -832,7 +887,9 @@ export default function ArenaDetail() {
                                 {m.participants.length} Teams
                               </span>
                             </div>
-                            <span className="text-[10px] text-textSecondary">{m.status}</span>
+                            <span className="text-[10px] text-textSecondary">
+                              {m.isSchedulePublished && m.scheduledAt ? formatArenaDateTime(m.scheduledAt) : m.status}
+                            </span>
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 bg-elevated/60 border border-borderColor/50 rounded px-2.5 py-1.5">

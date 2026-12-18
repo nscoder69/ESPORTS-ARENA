@@ -108,6 +108,9 @@ public class Arena extends BaseEntity {
     @Column(name = "reg_close_at")
     private LocalDateTime regCloseAt;
 
+    @Column(name = "start_at")
+    private LocalDateTime startAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_id")
     private User createdBy;

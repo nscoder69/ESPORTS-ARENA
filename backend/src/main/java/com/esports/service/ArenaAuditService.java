@@ -216,6 +216,7 @@ public class ArenaAuditService {
                 .roomId(includeRoomCredentials ? match.getRoomId() : null)
                 .roomPassword(includeRoomCredentials ? match.getRoomPassword() : null)
                 .scheduledAt(match.getScheduledAt())
+                .isSchedulePublished(Boolean.TRUE.equals(match.getIsSchedulePublished()))
                 .status(match.getStatus())
                 .disputeReason(match.getDisputeReason())
                 .forfeitTeamId(match.getForfeitTeamId())
@@ -248,7 +249,8 @@ public class ArenaAuditService {
         boolean hiddenFromHome = effectiveCompletedAt != null
                 && Duration.between(effectiveCompletedAt, LocalDateTime.now()).toSeconds() >= 12 * 3600L;
 
-        builder.firstPrize(arena.getFirstPrize())
+        builder.startAt(arena.getStartAt())
+                .firstPrize(arena.getFirstPrize())
                 .secondPrize(arena.getSecondPrize())
                 .thirdPrize(arena.getThirdPrize())
                 .prizesDistributed(Boolean.TRUE.equals(arena.getPrizesDistributed()))
@@ -261,5 +263,20 @@ public class ArenaAuditService {
                 .completedAt(effectiveCompletedAt)
                 .completedAtEpochMs(completedAtEpochMs)
                 .hiddenFromHome(hiddenFromHome);
+    }
+
+    public Optional<ArenaMatch> findLatestScheduledMatchForTeam(UUID arenaTeamId) {
+        if (arenaTeamId == null) return Optional.empty();
+        return matchParticipantRepository.findByArenaTeamId(arenaTeamId).stream()
+                .map(ArenaMatchParticipant::getMatch)
+                .filter(m -> m != null
+                        && !Boolean.TRUE.equals(m.getIsDeleted())
+                        && m.getRound() != null
+                        && !Boolean.TRUE.equals(m.getRound().getIsDeleted())
+                        && Boolean.TRUE.equals(m.getIsSchedulePublished())
+                        && m.getScheduledAt() != null)
+                .max(Comparator
+                        .comparingInt((ArenaMatch m) -> m.getRound().getRoundNo())
+                        .thenComparing(ArenaMatch::getScheduledAt));
     }
 }

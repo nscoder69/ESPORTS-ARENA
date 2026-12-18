@@ -52,6 +52,9 @@ public class ArenaMatch extends BaseEntity {
     @Column(name = "scheduled_at")
     private LocalDateTime scheduledAt;
 
+    @Column(name = "is_schedule_published", nullable = false)
+    private Boolean isSchedulePublished = false;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private ArenaMatchStatus status = ArenaMatchStatus.SCHEDULED;

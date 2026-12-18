@@ -76,6 +76,10 @@ export interface ArenaDto {
   eliminationRules?: ArenaEliminationRules;
   regOpenAt?: string | null;
   regCloseAt?: string | null;
+  startAt?: string | null;
+  myMatchScheduledAt?: string | null;
+  myMatchRoundNo?: number | null;
+  myMatchLobbyNo?: number | null;
   registeredTeamCount: number;
   activeTeamCount: number;
   createdAt?: string;
@@ -111,6 +115,7 @@ export interface ArenaCreateRequest {
   eliminationRules?: ArenaEliminationRules;
   regOpenAt?: string | null;
   regCloseAt?: string | null;
+  startAt?: string | null;
   publishNow?: boolean;
 }
 
@@ -200,6 +205,7 @@ export interface ArenaMatchDto {
   roomId?: string | null;
   roomPassword?: string | null;
   scheduledAt?: string | null;
+  isSchedulePublished?: boolean;
   status: ArenaMatchStatus;
   disputeReason?: string | null;
   forfeitTeamId?: string | null;

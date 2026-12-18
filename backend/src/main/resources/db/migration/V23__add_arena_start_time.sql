@@ -1,0 +1,5 @@
+ALTER TABLE arenas
+ADD COLUMN start_at DATETIME(6);
+
+ALTER TABLE arena_matches
+ADD COLUMN is_schedule_published BOOLEAN NOT NULL DEFAULT FALSE;

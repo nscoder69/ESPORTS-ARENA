@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, Users, ChevronRight, Flame } from 'lucide-react';
+import { Trophy, Users, ChevronRight, Flame, Calendar } from 'lucide-react';
 import { getPublicArenas, type ArenaDto } from '../services/arenaService';
 import { getImageUrl } from '../services/api';
+import ArenaCountdown from '../components/ArenaCountdown';
+import { formatArenaDateTime } from '../utils/arenaDate';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Pagination from '../components/Pagination';
 import { paginateItems } from '../utils/pagination';
@@ -78,6 +80,29 @@ export default function ArenasList() {
                       <h2 className="text-xl font-display font-bold text-white group-hover:text-primary transition-colors">
                         {arena.name}
                       </h2>
+                      {arena.startAt && (
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                          <Calendar size={13} />
+                          <span>Starts: {formatArenaDateTime(arena.startAt)}</span>
+                        </div>
+                      )}
+                      {arena.isUserRegistered &&
+                        arena.status !== 'ARENA_COMPLETED' &&
+                        arena.status !== 'CANCELLED' &&
+                        (arena.myMatchScheduledAt || arena.startAt) && (
+                          <div className="pt-1">
+                            <ArenaCountdown
+                              targetIso={arena.myMatchScheduledAt || arena.startAt}
+                              label={
+                                arena.myMatchScheduledAt
+                                  ? `R${arena.myMatchRoundNo} Lobby #${arena.myMatchLobbyNo} In`
+                                  : 'Starts In'
+                              }
+                              completedLabel={arena.myMatchScheduledAt ? 'Match Started' : 'Tournament Started'}
+                              compact
+                            />
+                          </div>
+                        )}
                       <div className="flex items-center justify-between pt-2 border-t border-borderColor/60 text-xs">
                         <span className="text-gold font-extrabold flex items-center gap-1">
                           <Trophy size={13} /> ₹{arena.prizePool}

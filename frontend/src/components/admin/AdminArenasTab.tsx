@@ -18,6 +18,7 @@ import AdminArenaRoundManager from './AdminArenaRoundManager';
 import AdminArenaCreateModal from './AdminArenaCreateModal';
 import Pagination from '../Pagination';
 import { paginateItems } from '../../utils/pagination';
+import { formatArenaDateTime } from '../../utils/arenaDate';
 
 export default function AdminArenasTab() {
   const [arenas, setArenas] = useState<ArenaDto[]>([]);
@@ -316,12 +317,15 @@ export default function AdminArenasTab() {
                   </>
                 )}
                 <div>
-                  <span className="text-[10px] uppercase text-textSecondary block">Deadline / Progress</span>
-                  <strong className="text-white">
-                    {selectedArena.regCloseAt
-                      ? new Date(selectedArena.regCloseAt).toLocaleDateString()
-                      : `Round ${selectedArena.currentRoundNo}`}
+                  <span className="text-[10px] uppercase text-textSecondary block">Start / Deadline / Progress</span>
+                  <strong className="text-white block">
+                    {selectedArena.startAt ? `Starts ${formatArenaDateTime(selectedArena.startAt)}` : `Round ${selectedArena.currentRoundNo}`}
                   </strong>
+                  {selectedArena.regCloseAt && (
+                    <span className="text-[10px] text-textSecondary block mt-0.5">
+                      Deadline: {formatArenaDateTime(selectedArena.regCloseAt)}
+                    </span>
+                  )}
                 </div>
               </div>
 

@@ -226,6 +226,7 @@ class ArenaLifecycleAndSecurityTest {
         createReq.setAdvancementType(ArenaAdvancementType.ELIMINATION);
         createReq.setFirstPrize(new BigDecimal("500"));
         createReq.setPrizePool(new BigDecimal("500"));
+        createReq.setStartAt(java.time.LocalDateTime.now().plusDays(1));
         createReq.setPublishNow(true);
 
         when(arenaRepository.save(any(Arena.class))).thenAnswer(inv -> {
@@ -236,6 +237,7 @@ class ArenaLifecycleAndSecurityTest {
 
         ArenaDto created = arenaService.createArena(createReq, null, "admin@gmail.com");
         assertEquals(dataUrl, created.getPosterUrl());
+        assertEquals(createReq.getStartAt(), created.getStartAt());
 
         Arena persisted = new Arena();
         persisted.setId(created.getId());

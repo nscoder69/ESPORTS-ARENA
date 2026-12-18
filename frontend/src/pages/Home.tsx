@@ -1,6 +1,8 @@
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Shield, Trophy, Users, Map, Swords, Flame } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Shield, Trophy, Users, Map, Swords, Flame, Calendar } from 'lucide-react';
+import ArenaCountdown from '../components/ArenaCountdown';
+import { formatArenaDateTime } from '../utils/arenaDate';
 import { useState, useEffect } from 'react';
 import fullmapBg from '../assets/fullmap.webp';
 import clashsquadBg from '../assets/clashsquad.jpg';
@@ -152,6 +154,29 @@ export default function Home() {
               <h2 className="text-2xl sm:text-3xl font-display font-extrabold text-white group-hover:text-primary transition-colors">
                 {featuredArena.name}
               </h2>
+              {featuredArena.startAt && (
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <Calendar size={13} />
+                  <span>Starts: {formatArenaDateTime(featuredArena.startAt)}</span>
+                </div>
+              )}
+              {featuredArena.isUserRegistered &&
+                featuredArena.status !== 'ARENA_COMPLETED' &&
+                featuredArena.status !== 'CANCELLED' &&
+                (featuredArena.myMatchScheduledAt || featuredArena.startAt) && (
+                  <div className="pt-1">
+                    <ArenaCountdown
+                      targetIso={featuredArena.myMatchScheduledAt || featuredArena.startAt}
+                      label={
+                        featuredArena.myMatchScheduledAt
+                          ? `R${featuredArena.myMatchRoundNo} Lobby #${featuredArena.myMatchLobbyNo} In`
+                          : 'Starts In'
+                      }
+                      completedLabel={featuredArena.myMatchScheduledAt ? 'Match Started' : 'Tournament Started'}
+                      compact
+                    />
+                  </div>
+                )}
               {featuredArena.description && (
                 <p className="text-textSecondary text-xs sm:text-sm line-clamp-2 max-w-2xl">
                   {featuredArena.description}

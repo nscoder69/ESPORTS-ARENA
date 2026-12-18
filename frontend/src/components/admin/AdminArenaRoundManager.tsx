@@ -34,6 +34,7 @@ import {
 } from '../../services/arenaService';
 import Pagination from '../Pagination';
 import { paginateItems } from '../../utils/pagination';
+import { formatArenaDateTime } from '../../utils/arenaDate';
 
 interface Props {
   arena: ArenaDto;
@@ -186,22 +187,26 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
     setRoomMatch(m);
     setRoomIdInput(m.roomId || '');
     setRoomPwdInput(m.roomPassword || '');
-    setRoomTimeInput(m.scheduledAt ? m.scheduledAt.slice(0, 16) : '');
+    setRoomTimeInput(m.isSchedulePublished && m.scheduledAt ? m.scheduledAt.slice(0, 16) : '');
   };
 
   const handleSaveRoom = async () => {
     if (!roomMatch) return;
+    if (!roomIdInput.trim() && !roomTimeInput) {
+      alert('Please set a Scheduled Time or Room ID.');
+      return;
+    }
     setBusy(true);
     try {
       await updateMatchRoom(roomMatch.id, {
-        roomId: roomIdInput,
-        roomPassword: roomPwdInput,
+        roomId: roomIdInput.trim(),
+        roomPassword: roomPwdInput.trim(),
         scheduledAt: roomTimeInput ? (roomTimeInput.length === 16 ? `${roomTimeInput}:00` : roomTimeInput) : undefined,
       });
       setRoomMatch(null);
       await loadWorkspace();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed saving room credentials');
+      alert(err.response?.data?.message || 'Failed saving match schedule / room details');
     } finally {
       setBusy(false);
     }
@@ -798,7 +803,13 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                       </strong>
                                     </span>
                                   </div>
-                                  {m.scheduledAt && <span className="text-[11px] text-textSecondary">{new Date(m.scheduledAt).toLocaleString()}</span>}
+                                  {m.isSchedulePublished && m.scheduledAt ? (
+                                    <span className="text-[11px] font-semibold text-primary">
+                                      Starts: {formatArenaDateTime(m.scheduledAt)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-textSecondary">Not scheduled yet</span>
+                                  )}
                                 </div>
 
                                 {/* Participant Slots & Scores — Revealed only when Admin clicks Details */}
@@ -865,7 +876,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                     onClick={() => openRoomDialog(m)}
                                     className="px-2.5 py-1 rounded bg-elevated hover:bg-card border border-borderColor text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
                                   >
-                                    <Key size={12} /> Room ID/PWD
+                                    <Key size={12} /> Schedule / Room
                                   </button>
                                   {round.status === 'IN_PROGRESS' && (
                                     <>
@@ -1033,26 +1044,39 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="glass-panel max-w-md w-full p-6 space-y-4 border border-primary/40">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-white">Room Credentials — Lobby #{roomMatch.lobbyNo}</h4>
+              <h4 className="font-bold text-white">Schedule &amp; Room — Lobby #{roomMatch.lobbyNo}</h4>
               <button onClick={() => setRoomMatch(null)} className="text-textSecondary hover:text-white cursor-pointer">
                 <X size={18} />
               </button>
             </div>
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-textSecondary font-bold block mb-1">Room ID</label>
-                <input value={roomIdInput} onChange={(e) => setRoomIdInput(e.target.value)} className="input-field w-full" />
-              </div>
-              <div>
-                <label className="text-textSecondary font-bold block mb-1">Password</label>
-                <input value={roomPwdInput} onChange={(e) => setRoomPwdInput(e.target.value)} className="input-field w-full" />
-              </div>
-              <div>
-                <label className="text-textSecondary font-bold block mb-1">Scheduled Time (Optional)</label>
+                <label className="text-textSecondary font-bold block mb-1">Match Start Date &amp; Time</label>
                 <input
                   type="datetime-local"
                   value={roomTimeInput}
                   onChange={(e) => setRoomTimeInput(e.target.value)}
+                  className="input-field w-full"
+                />
+                <span className="text-[10px] text-textSecondary mt-1 block">
+                  You can schedule now and add Room ID &amp; Password later before match start.
+                </span>
+              </div>
+              <div>
+                <label className="text-textSecondary font-bold block mb-1">Room ID (Optional until match time)</label>
+                <input
+                  value={roomIdInput}
+                  onChange={(e) => setRoomIdInput(e.target.value)}
+                  placeholder="Leave blank if sharing later"
+                  className="input-field w-full"
+                />
+              </div>
+              <div>
+                <label className="text-textSecondary font-bold block mb-1">Password (Optional)</label>
+                <input
+                  value={roomPwdInput}
+                  onChange={(e) => setRoomPwdInput(e.target.value)}
+                  placeholder="Leave blank if sharing later"
                   className="input-field w-full"
                 />
               </div>
@@ -1060,7 +1084,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
             <div className="flex justify-end gap-2">
               <button onClick={() => setRoomMatch(null)} className="btn-secondary py-2 px-4 text-xs">Cancel</button>
               <button onClick={handleSaveRoom} disabled={busy} className="btn-primary py-2 px-4 text-xs font-bold">
-                Save & Notify Participants
+                Save Schedule / Room
               </button>
             </div>
           </div>

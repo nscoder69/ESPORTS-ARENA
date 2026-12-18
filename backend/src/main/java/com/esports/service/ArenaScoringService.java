@@ -45,34 +45,49 @@ public class ArenaScoringService {
         ArenaMatch match = arenaMatchRepository.findByIdAndIsDeletedFalse(matchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Match not found"));
 
-        if (roomId == null || roomId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Room ID is required");
+        boolean hasRoom = roomId != null && !roomId.isBlank();
+        boolean hasSchedule = scheduledAt != null;
+        if (!hasRoom && !hasSchedule) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a Scheduled Time or Room ID to update");
         }
         Map<String, Object> before = Map.of(
                 "roomId", String.valueOf(match.getRoomId()),
                 "scheduledAt", String.valueOf(match.getScheduledAt())
         );
 
-        match.setRoomId(roomId.trim());
-        match.setRoomPassword(roomPassword != null ? roomPassword.trim() : "");
-        if (scheduledAt != null) {
+        if (hasRoom) {
+            match.setRoomId(roomId.trim());
+            match.setRoomPassword(roomPassword != null ? roomPassword.trim() : "");
+        }
+        if (hasSchedule) {
             match.setScheduledAt(scheduledAt);
+            match.setIsSchedulePublished(true);
         }
         ArenaMatch saved = arenaMatchRepository.save(match);
 
-        auditService.log(saved.getArena(), admin, "MATCH_ROOM_UPDATED", before,
-                Map.of("matchId", matchId, "lobbyNo", saved.getLobbyNo(), "roomId", saved.getRoomId()), null);
+        auditService.log(saved.getArena(), admin, hasRoom ? "MATCH_ROOM_UPDATED" : "MATCH_SCHEDULE_UPDATED", before,
+                Map.of("matchId", matchId, "lobbyNo", saved.getLobbyNo(),
+                        "roomId", String.valueOf(saved.getRoomId()),
+                        "scheduledAt", String.valueOf(saved.getScheduledAt())), null);
 
         List<ArenaMatchParticipant> participants = participantRepository.findByMatchIdOrderBySlotNoAsc(matchId);
         for (ArenaMatchParticipant p : participants) {
             try {
                 User captain = p.getArenaTeam().getCaptain();
                 if (captain != null) {
-                    notificationService.createNotification(
-                            captain,
-                            "Room Details: " + saved.getArena().getName() + " R" + saved.getRound().getRoundNo(),
-                            "Lobby #" + saved.getLobbyNo() + " Room ID: " + saved.getRoomId()
-                                    + (saved.getRoomPassword().isEmpty() ? "" : " | Password: " + saved.getRoomPassword()));
+                    if (hasRoom) {
+                        notificationService.createNotification(
+                                captain,
+                                "Room Details: " + saved.getArena().getName() + " R" + saved.getRound().getRoundNo(),
+                                "Lobby #" + saved.getLobbyNo() + " Room ID: " + saved.getRoomId()
+                                        + (saved.getRoomPassword() == null || saved.getRoomPassword().isEmpty() ? "" : " | Password: " + saved.getRoomPassword()));
+                    } else if (hasSchedule) {
+                        notificationService.createNotification(
+                                captain,
+                                "Match Scheduled: " + saved.getArena().getName() + " R" + saved.getRound().getRoundNo(),
+                                "Lobby #" + saved.getLobbyNo() + " is scheduled for " + saved.getScheduledAt()
+                                        + ". Room ID & Password will be shared before match start.");
+                    }
                 }
             } catch (Exception ignored) {}
         }

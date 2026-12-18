@@ -17,6 +17,7 @@ import {
   updateArena,
 } from '../../services/arenaService';
 import { getImageUrl } from '../../services/api';
+import { formatArenaDateTime } from '../../utils/arenaDate';
 
 interface Props {
   isOpen: boolean;
@@ -96,6 +97,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
   const [minTeams, setMinTeams] = useState('4');
   const [maxTeams, setMaxTeams] = useState('');
   const [regCloseAt, setRegCloseAt] = useState('');
+  const [startAt, setStartAt] = useState('');
 
   // Step 2: Mode, Team Size & Format
   const [matchMode, setMatchMode] = useState<ArenaMatchMode | ''>('FULL_MAP');
@@ -135,6 +137,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setMinTeams(String(editingArena.minTeams));
       setMaxTeams(editingArena.maxTeams ? String(editingArena.maxTeams) : '');
       setRegCloseAt(editingArena.regCloseAt ? editingArena.regCloseAt.slice(0, 16) : '');
+      setStartAt(editingArena.startAt ? editingArena.startAt.slice(0, 16) : '');
       setMatchMode(editingArena.matchMode || '');
       setTeamType(editingArena.teamType);
       setAdvancementType(editingArena.advancementType);
@@ -162,6 +165,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setMinTeams('4');
       setMaxTeams('');
       setRegCloseAt('');
+      setStartAt('');
       setMatchMode('FULL_MAP');
       setTeamType('SQUAD');
       setAdvancementType('ELIMINATION');
@@ -253,6 +257,10 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
         alert('Please enter an Arena Title first.');
         return;
       }
+      if (!editingArena && !startAt) {
+        alert('Please select Arena Starting Date & Time.');
+        return;
+      }
       const prizeErr = validatePrizes();
       if (prizeErr) {
         alert(prizeErr);
@@ -299,6 +307,11 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       setStep(1);
       return;
     }
+    if (!editingArena && !startAt) {
+      alert('Please select Arena Starting Date & Time.');
+      setStep(1);
+      return;
+    }
     const prizeErr = validatePrizes();
     if (prizeErr) {
       alert(prizeErr);
@@ -335,6 +348,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
         scoringConfig,
         eliminationRules,
         regCloseAt: regCloseAt ? (regCloseAt.length === 16 ? `${regCloseAt}:00` : regCloseAt) : null,
+        startAt: startAt ? (startAt.length === 16 ? `${startAt}:00` : startAt) : null,
         publishNow,
       };
 
@@ -577,6 +591,17 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                   type="datetime-local"
                   value={regCloseAt}
                   onChange={(e) => setRegCloseAt(e.target.value)}
+                  className="input-field w-full"
+                />
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <label className="text-textSecondary font-bold block mb-1">
+                  Arena Starting Date &amp; Time {!editingArena ? '*' : '(Optional)'}
+                </label>
+                <input
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(e) => setStartAt(e.target.value)}
                   className="input-field w-full"
                 />
               </div>
@@ -1091,6 +1116,9 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                       Breakdown: <strong className="text-gold">1st ₹{firstPrize || 0}</strong> • 2nd ₹{secondPrize || 0} • 3rd ₹{thirdPrize || 0}
                     </span>
                     <span>Min Lvl: <strong className="text-white">{minLevel}</strong></span>
+                    {startAt && (
+                      <span>Starts: <strong className="text-primary">{formatArenaDateTime(`${startAt}:00`)}</strong></span>
+                    )}
                     {matchMode === 'FULL_MAP' && <span>Lobby: <strong className="text-white">{lobbySize} teams</strong></span>}
                     {matchMode === 'CLASH_SQUAD' && (
                       <span>CS Win: <strong className="text-primary">{scoringConfig.csWinPoints} pts</strong></span>

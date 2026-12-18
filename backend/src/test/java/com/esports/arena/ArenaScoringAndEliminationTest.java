@@ -365,4 +365,39 @@ class ArenaScoringAndEliminationTest {
         assertThrows(ResponseStatusException.class,
                 () -> eliminationService.rollbackRound(finalRound.getId(), "Mistake", adminUser.getEmail()));
     }
+
+    @Test
+    void scheduleMatchWithoutRoomIdPublishesScheduleAndKeepsRoomCredentialsBlank() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setName("Scheduled Arena");
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setRoundNo(1);
+
+        ArenaMatch match = new ArenaMatch();
+        match.setId(UUID.randomUUID());
+        match.setArena(arena);
+        match.setRound(round);
+        match.setLobbyNo(1);
+
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(match.getId())).thenReturn(Optional.of(match));
+        when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(match.getId())).thenReturn(List.of());
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(match.getId())).thenReturn(List.of());
+
+        LocalDateTime scheduleTime = LocalDateTime.now().plusHours(2);
+        ArenaMatchDto scheduledOnly = scoringService.updateMatchRoom(match.getId(), "", "", scheduleTime, adminUser.getEmail());
+
+        assertTrue(Boolean.TRUE.equals(scheduledOnly.getIsSchedulePublished()));
+        assertEquals(scheduleTime, scheduledOnly.getScheduledAt());
+        assertNull(scheduledOnly.getRoomId());
+        assertNull(scheduledOnly.getRoomPassword());
+
+        ArenaMatchDto withRoom = scoringService.updateMatchRoom(match.getId(), "ROOM88", "PASS99", null, adminUser.getEmail());
+        assertEquals("ROOM88", withRoom.getRoomId());
+        assertEquals("PASS99", withRoom.getRoomPassword());
+        assertTrue(Boolean.TRUE.equals(withRoom.getIsSchedulePublished()));
+    }
 }

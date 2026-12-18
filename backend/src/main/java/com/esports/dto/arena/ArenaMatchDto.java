@@ -29,6 +29,7 @@ public class ArenaMatchDto {
     private String roomId;
     private String roomPassword;
     private LocalDateTime scheduledAt;
+    private Boolean isSchedulePublished;
     private ArenaMatchStatus status;
     private String disputeReason;
     private UUID forfeitTeamId;
