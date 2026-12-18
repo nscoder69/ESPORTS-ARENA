@@ -15,7 +15,6 @@ import {
   defaultArenaScoringConfig,
   createArena,
   updateArena,
-  uploadArenaPoster,
 } from '../../services/arenaService';
 import { getImageUrl } from '../../services/api';
 
@@ -28,43 +27,50 @@ interface Props {
 
 type WizardStep = 1 | 2 | 3 | 4;
 
-const compressPoster = (file: File): Promise<File> => {
-  return new Promise((resolve) => {
-    if (file.size <= 700 * 1024) {
-      resolve(file);
-      return;
-    }
+const compressPosterToDataUrl = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
+      const rawDataUrl = ev.target?.result;
+      if (typeof rawDataUrl !== 'string' || !rawDataUrl.startsWith('data:')) {
+        reject(new Error('Could not read the selected image file.'));
+        return;
+      }
       const img = new Image();
       img.onload = () => {
-        const maxWidth = 1280;
-        let { width, height } = img;
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
+        const tryEncode = (maxWidth: number, quality: number): string => {
+          let { width, height } = img;
+          if (width > maxWidth) {
+            height = Math.max(1, Math.round((height * maxWidth) / width));
+            width = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return rawDataUrl;
+          ctx.fillStyle = '#111116';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let encoded = tryEncode(1280, 0.84);
+        if (encoded.length > 750_000) {
+          encoded = tryEncode(960, 0.72);
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve(new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }));
-            } else {
-              resolve(file);
-            }
-          },
-          'image/jpeg',
-          0.86
-        );
+        resolve(encoded.length < rawDataUrl.length || rawDataUrl.length > 750_000 ? encoded : rawDataUrl);
       };
-      img.onerror = () => resolve(file);
-      img.src = ev.target?.result as string;
+      img.onerror = () => {
+        if (file.size <= 1_500_000) {
+          resolve(rawDataUrl);
+        } else {
+          reject(new Error('Unsupported or oversized poster image. Please pick a JPG, PNG, or WebP under 1.5 MB.'));
+        }
+      };
+      img.src = rawDataUrl;
     };
-    reader.onerror = () => resolve(file);
+    reader.onerror = () => reject(new Error('Failed to read selected poster file.'));
     reader.readAsDataURL(file);
   });
 };
@@ -77,8 +83,10 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
   // Step 1: Basics & Registration Limits
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [posterFile, setPosterFile] = useState<File | null>(null);
+  const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null);
+  const [posterRemoved, setPosterRemoved] = useState(false);
   const [posterPreview, setPosterPreview] = useState<string | null>(null);
+  const [posterError, setPosterError] = useState<string | null>(null);
   const [entryFee, setEntryFee] = useState('50');
   const [prizePool, setPrizePool] = useState('1000');
   const [minLevel, setMinLevel] = useState('1');
@@ -108,10 +116,12 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
     if (!isOpen) return;
     setStep(1);
     setRuleSubStep(1);
+    setPosterError(null);
     if (editingArena) {
       setName(editingArena.name);
       setDescription(editingArena.description || '');
-      setPosterFile(null);
+      setPosterDataUrl(null);
+      setPosterRemoved(false);
       setPosterPreview(editingArena.posterUrl ? getImageUrl(editingArena.posterUrl) : null);
       setEntryFee(String(editingArena.entryFee));
       setPrizePool(String(editingArena.prizePool));
@@ -134,7 +144,8 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
     } else {
       setName('');
       setDescription('');
-      setPosterFile(null);
+      setPosterDataUrl(null);
+      setPosterRemoved(false);
       setPosterPreview(null);
       setEntryFee('50');
       setPrizePool('1000');
@@ -189,10 +200,17 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
 
   const handlePosterPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
+    e.target.value = '';
     if (!raw) return;
-    const compressed = await compressPoster(raw);
-    setPosterFile(compressed);
-    setPosterPreview(URL.createObjectURL(compressed));
+    setPosterError(null);
+    try {
+      const dataUrl = await compressPosterToDataUrl(raw);
+      setPosterDataUrl(dataUrl);
+      setPosterRemoved(false);
+      setPosterPreview(dataUrl);
+    } catch (err: any) {
+      setPosterError(err?.message || 'Could not process the selected poster image.');
+    }
   };
 
   // Number of sequential rule sub-steps depends dynamically on Full Map vs Clash Squad vs Deferred
@@ -258,6 +276,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       const payload: ArenaCreateRequest = {
         name: name.trim(),
         description: description.trim(),
+        posterUrl: posterDataUrl || (posterRemoved ? '' : undefined),
         teamType,
         matchMode: matchMode || undefined,
         advancementType,
@@ -281,10 +300,6 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
       const saved = editingArena
         ? await updateArena(editingArena.id, payload)
         : await createArena(payload);
-
-      if (posterFile) {
-        await uploadArenaPoster(saved.id, posterFile);
-      }
 
       onClose();
       await onSaved(saved);
@@ -374,11 +389,28 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                     No Poster Selected
                   </div>
                 )}
-                <label className="btn-secondary py-2 px-4 text-xs font-bold cursor-pointer flex items-center gap-1.5">
-                  <Upload size={14} /> Upload Poster Image
-                  <input type="file" accept="image/*" onChange={handlePosterPick} className="hidden" />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="btn-secondary py-2 px-4 text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                    <Upload size={14} /> {posterPreview ? 'Change Poster' : 'Upload Poster Image'}
+                    <input type="file" accept="image/*" onChange={handlePosterPick} className="hidden" />
+                  </label>
+                  {posterPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPosterDataUrl(null);
+                        setPosterPreview(null);
+                        setPosterRemoved(Boolean(editingArena?.posterUrl));
+                        setPosterError(null);
+                      }}
+                      className="px-3 py-2 rounded-lg bg-elevated border border-borderColor hover:border-secondary/50 text-xs font-bold text-textSecondary hover:text-secondary flex items-center gap-1 cursor-pointer"
+                    >
+                      <X size={13} /> Remove
+                    </button>
+                  )}
+                </div>
               </div>
+              {posterError && <p className="text-secondary text-[11px] font-semibold mt-1.5">{posterError}</p>}
             </div>
 
             <div>

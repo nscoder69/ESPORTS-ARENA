@@ -1,5 +1,6 @@
 package com.esports.arena;
 
+import com.esports.dto.arena.ArenaCreateRequest;
 import com.esports.dto.arena.ArenaDto;
 import com.esports.dto.arena.ArenaPlayerMatchViewDto;
 import com.esports.entity.*;
@@ -14,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -209,5 +211,49 @@ class ArenaLifecycleAndSecurityTest {
         assertEquals(1, view.getEliminatedInRound());
         assertNull(view.getMyMatches().get(0).getRoomId(), "Eliminated players must NOT see room credentials");
         assertNull(view.getMyMatches().get(0).getRoomPassword());
+    }
+
+    @Test
+    void createUpdateAndUploadPosterPreserveAndBroadcastPosterUrl() throws Exception {
+        String dataUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+        ArenaCreateRequest createReq = new ArenaCreateRequest();
+        createReq.setName("Poster Arena");
+        createReq.setPosterUrl(dataUrl);
+        createReq.setTeamType(ArenaTeamType.SQUAD);
+        createReq.setMatchMode(ArenaMatchMode.FULL_MAP);
+        createReq.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        createReq.setPublishNow(true);
+
+        when(arenaRepository.save(any(Arena.class))).thenAnswer(inv -> {
+            Arena a = inv.getArgument(0);
+            if (a.getId() == null) a.setId(UUID.randomUUID());
+            return a;
+        });
+
+        ArenaDto created = arenaService.createArena(createReq, null, "admin@gmail.com");
+        assertEquals(dataUrl, created.getPosterUrl());
+
+        Arena persisted = new Arena();
+        persisted.setId(created.getId());
+        persisted.setName("Poster Arena");
+        persisted.setPosterUrl(dataUrl);
+        persisted.setTeamType(ArenaTeamType.SQUAD);
+        persisted.setMatchMode(ArenaMatchMode.FULL_MAP);
+        persisted.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        persisted.setStatus(ArenaStatus.REGISTRATION_OPEN);
+        when(arenaRepository.findByIdForUpdate(created.getId())).thenReturn(Optional.of(persisted));
+
+        ArenaCreateRequest editWithoutPosterChange = new ArenaCreateRequest();
+        editWithoutPosterChange.setName("Poster Arena Renamed");
+        ArenaDto updated = arenaService.updateArena(created.getId(), editWithoutPosterChange, null, "admin@gmail.com");
+        assertEquals(dataUrl, updated.getPosterUrl());
+
+        MockMultipartFile file = new MockMultipartFile("poster", "banner.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        String multipartUrl = "data:image/jpeg;base64,AQID";
+        when(fileUploadService.saveArenaPoster(file)).thenReturn(multipartUrl);
+
+        ArenaDto uploaded = arenaService.uploadPoster(created.getId(), file, "admin@gmail.com");
+        assertEquals(multipartUrl, uploaded.getPosterUrl());
+        verify(realtimeEventPublisher, atLeastOnce()).publishAdminUpdate(eq("ARENA_UPDATED"), any(ArenaDto.class));
     }
 }

@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Shield, Trophy, Users, Map, Swords, Flame } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Shield, Trophy, Users, Map, Swords, Flame } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import fullmapBg from '../assets/fullmap.webp';
 import clashsquadBg from '../assets/clashsquad.jpg';
@@ -14,6 +14,8 @@ export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [tournaments, setTournaments] = useState<any[]>([]);
   const [arenas, setArenas] = useState<ArenaDto[]>([]);
+  const [activeArenaIdx, setActiveArenaIdx] = useState(0);
+  const [brokenPosters, setBrokenPosters] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
 
   const fetchArenas = async () => {
@@ -56,24 +58,51 @@ export default function Home() {
     t => t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD'
   ).slice(0, 3);
 
-  const featuredArena = arenas[0];
+  const orderedArenas = [...arenas].sort(
+    (a, b) => Number(Boolean(b.posterUrl)) - Number(Boolean(a.posterUrl))
+  );
+  const featuredArena = orderedArenas.length > 0 ? orderedArenas[activeArenaIdx % orderedArenas.length] : null;
+  const showPosterImage = Boolean(featuredArena?.posterUrl && !brokenPosters[featuredArena.id]);
 
   const renderArenaShowcase = () => {
-    if (arenas.length === 0) return null;
+    if (!featuredArena) return null;
     return (
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full mb-10"
       >
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold/15 border border-gold/40 text-[11px] font-extrabold text-gold shadow-gold-sm">
             <Trophy size={13} className="text-gold" /> FEATURED ARENA CHAMPIONSHIP
           </div>
-          {arenas.length > 1 && (
-            <Link to="/arenas" className="text-xs font-bold text-primary hover:underline flex items-center gap-1">
-              All Arenas ({arenas.length}) <ChevronRight size={14} />
-            </Link>
+          {orderedArenas.length > 1 && (
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 bg-elevated border border-borderColor rounded-lg px-1.5 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveArenaIdx((prev) => (prev - 1 + orderedArenas.length) % orderedArenas.length)}
+                  className="p-1 text-textSecondary hover:text-white cursor-pointer"
+                  title="Previous Arena"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <span className="text-[11px] font-bold text-textSecondary px-1">
+                  {(activeArenaIdx % orderedArenas.length) + 1} / {orderedArenas.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveArenaIdx((prev) => (prev + 1) % orderedArenas.length)}
+                  className="p-1 text-textSecondary hover:text-white cursor-pointer"
+                  title="Next Arena"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+              <Link to="/arenas" className="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+                All Arenas ({orderedArenas.length}) <ChevronRight size={14} />
+              </Link>
+            </div>
           )}
         </div>
 
@@ -81,12 +110,13 @@ export default function Home() {
           to={`/arenas/${featuredArena.id}`}
           className="block rounded-2xl overflow-hidden border border-primary/40 hover:border-primary bg-card shadow-card-dark hover:shadow-fire-md transition-all group relative"
         >
-          {featuredArena.posterUrl && (
-            <div className="relative h-52 sm:h-64 w-full overflow-hidden bg-background">
+          {showPosterImage && featuredArena.posterUrl && (
+            <div className="relative h-52 sm:h-64 md:h-72 w-full overflow-hidden bg-background">
               <img
                 src={getImageUrl(featuredArena.posterUrl)}
                 alt={featuredArena.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                onError={() => setBrokenPosters((prev) => ({ ...prev, [featuredArena.id]: true }))}
+                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent" />
             </div>

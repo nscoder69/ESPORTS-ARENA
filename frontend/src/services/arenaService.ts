@@ -76,7 +76,7 @@ export interface ArenaDto {
 export interface ArenaCreateRequest {
   name: string;
   description?: string;
-  posterUrl?: string;
+  posterUrl?: string | null;
   teamType: ArenaTeamType;
   matchMode?: ArenaMatchMode;
   advancementType: ArenaAdvancementType;
@@ -376,9 +376,7 @@ export const updateArena = async (id: string, payload: ArenaCreateRequest): Prom
 export const uploadArenaPoster = async (id: string, file: File): Promise<ArenaDto> => {
   const formData = new FormData();
   formData.append('poster', file);
-  const { data } = await API.post(`/arenas/${id}/poster`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const { data } = await API.post(`/arenas/${id}/poster`, formData);
   return data;
 };
 

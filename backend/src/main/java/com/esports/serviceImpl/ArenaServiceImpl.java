@@ -121,6 +121,7 @@ public class ArenaServiceImpl implements ArenaService {
         Arena saved = arenaRepository.save(arena);
         auditService.log(saved, admin, "ARENA_POSTER_UPDATED", null, Map.of("posterUpdated", true), "Uploaded Arena poster");
         ArenaDto dto = toDto(saved, adminEmail);
+        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", dto);
         if (saved.getStatus() != ArenaStatus.DRAFT && saved.getStatus() != ArenaStatus.CANCELLED) {
             realtimeEventPublisher.publishArenaUpdate(saved.getId(), "ARENA_UPDATED", toDto(saved, null));
         }
