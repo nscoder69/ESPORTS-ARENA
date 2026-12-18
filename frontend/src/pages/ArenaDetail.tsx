@@ -683,30 +683,46 @@ export default function ArenaDetail() {
 
                     {!myMatchView.eliminated && (
                       <div className="p-4 rounded-xl bg-elevated border border-primary/30 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                           <Key size={16} className="text-primary shrink-0" />
-                          <span className="text-textSecondary">
-                            Room ID:{' '}
-                            <strong className="text-white font-mono text-sm inline-block min-w-[64px] border-b border-borderColor/70 pb-0.5">
-                              {m.roomId || ''}
-                            </strong>
-                          </span>
-                          {m.roomId && (
-                            <button onClick={() => copyText(m.roomId!, `rid-${m.id}`)} className="text-primary hover:underline cursor-pointer">
-                              {copiedId === `rid-${m.id}` ? 'Copied' : 'Copy'}
-                            </button>
-                          )}
-                          <span className="text-textSecondary">
-                            Pass:{' '}
-                            <strong className="text-white font-mono text-sm inline-block min-w-[48px] border-b border-borderColor/70 pb-0.5">
-                              {m.roomPassword || ''}
-                            </strong>
-                          </span>
-                          {m.roomPassword && (
-                            <button onClick={() => copyText(m.roomPassword!, `rpwd-${m.id}`)} className="text-primary hover:underline cursor-pointer">
-                              {copiedId === `rpwd-${m.id}` ? 'Copied' : 'Copy'}
-                            </button>
-                          )}
+                          <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                            <span className="text-textSecondary">
+                              Room ID:{' '}
+                              <strong className="text-white font-mono text-sm inline-block min-w-[56px] border-b border-borderColor/70 pb-0.5">
+                                {m.roomId || ''}
+                              </strong>
+                            </span>
+                            {m.roomId && (
+                              <button
+                                type="button"
+                                onClick={() => copyText(m.roomId!, `rid-${m.id}`)}
+                                className="p-1 rounded bg-card border border-borderColor hover:border-primary/50 text-primary cursor-pointer inline-flex items-center justify-center"
+                                title={copiedId === `rid-${m.id}` ? 'Copied Room ID' : 'Copy Room ID'}
+                                aria-label="Copy Room ID"
+                              >
+                                {copiedId === `rid-${m.id}` ? <CheckCircle size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                              </button>
+                            )}
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                            <span className="text-textSecondary">
+                              Pass:{' '}
+                              <strong className="text-white font-mono text-sm inline-block min-w-[40px] border-b border-borderColor/70 pb-0.5">
+                                {m.roomPassword || ''}
+                              </strong>
+                            </span>
+                            {m.roomPassword && (
+                              <button
+                                type="button"
+                                onClick={() => copyText(m.roomPassword!, `rpwd-${m.id}`)}
+                                className="p-1 rounded bg-card border border-borderColor hover:border-primary/50 text-primary cursor-pointer inline-flex items-center justify-center"
+                                title={copiedId === `rpwd-${m.id}` ? 'Copied Password' : 'Copy Password'}
+                                aria-label="Copy Password"
+                              >
+                                {copiedId === `rpwd-${m.id}` ? <CheckCircle size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2">

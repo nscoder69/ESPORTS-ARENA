@@ -4,7 +4,13 @@ import { motion } from 'framer-motion';
 import { Trophy, LayoutDashboard, IndianRupee, LogOut, User, CheckCircle, ShieldAlert, Bell, HelpCircle, Menu, X } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getWalletBalance } from './services/walletService';
-import { getUserNotifications, markAllNotificationsAsRead } from './services/notificationService';
+import {
+  type NotificationItem,
+  isNotificationUnread,
+  getUserNotifications,
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+} from './services/notificationService';
 import API, { getImageUrl } from './services/api';
 import { playNotificationSound, requestNotificationPermission } from './services/notificationSoundService';
 import logo from './assets/obitoloo.png';
@@ -26,6 +32,7 @@ const MatchHistory = React.lazy(() => import('./pages/MatchHistory'));
 const ForgotPassword = React.lazy(() => import('./pages/ForgotPassword'));
 const Support = React.lazy(() => import('./pages/Support'));
 const WalletDashboard = React.lazy(() => import('./pages/WalletDashboard'));
+const Notifications = React.lazy(() => import('./pages/Notifications'));
 const MakeSuperAdminPage = React.lazy(() => import('./pages/MakeSuperAdminPage'));
 
 import { initRealtimeSync, disconnectRealtimeSync } from './services/websocketService';
@@ -35,7 +42,8 @@ function App() {
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const unreadNotifications = notifications.filter(isNotificationUnread);
   const [isBlocked, setIsBlocked] = useState(localStorage.getItem('userBlocked') === 'true');
 
   const token = localStorage.getItem('token');
@@ -255,32 +263,41 @@ function App() {
                       className="relative p-2 text-textSecondary hover:text-white bg-elevated hover:bg-surface border border-borderColor rounded-full transition-colors cursor-pointer"
                     >
                       <Bell size={18} />
-                      {notifications.filter(n => !n.read && !n.isRead).length > 0 && (
+                      {unreadNotifications.length > 0 && (
                         <span className="absolute -top-1 -right-1 w-4 h-4 bg-secondary text-white text-[9px] font-bold rounded-full flex items-center justify-center border border-background shadow-red-sm animate-pulse">
-                          {notifications.filter(n => !n.read && !n.isRead).length}
+                          {unreadNotifications.length}
                         </span>
                       )}
                     </button>
 
                     {isNotificationsOpen && (
                       <div className="fixed inset-x-4 top-16 sm:absolute sm:inset-auto sm:right-0 sm:mt-2 w-auto sm:w-80 bg-elevated border border-borderColor rounded-xl shadow-card-dark overflow-hidden z-50 flex flex-col max-h-96">
-                        <div className="p-3 border-b border-borderColor flex items-center justify-between bg-card">
+                        <div className="p-3 border-b border-borderColor flex items-center justify-between gap-2 bg-card">
                           <span className="text-white font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
-                            <Bell size={13} className="text-primary" /> Notifications
+                            <Bell size={13} className="text-primary" /> Unread Alerts
                           </span>
-                          {notifications.filter(n => !n.read && !n.isRead).length > 0 && (
-                            <button
-                              onClick={async () => {
-                                try {
-                                  await markAllNotificationsAsRead();
-                                  fetchNotifications();
-                                } catch { }
-                              }}
-                              className="text-[10px] text-primary hover:underline font-bold cursor-pointer"
+                          <div className="flex items-center gap-2.5">
+                            {unreadNotifications.length > 0 && (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    await markAllNotificationsAsRead();
+                                    fetchNotifications();
+                                  } catch { }
+                                }}
+                                className="text-[10px] text-primary hover:underline font-bold cursor-pointer"
+                              >
+                                Mark all as read
+                              </button>
+                            )}
+                            <Link
+                              to="/notifications"
+                              onClick={() => setIsNotificationsOpen(false)}
+                              className="px-2 py-0.5 rounded bg-elevated border border-borderColor hover:border-primary/50 text-[10px] font-bold text-white hover:text-primary transition-colors"
                             >
-                              Mark all as read
-                            </button>
-                          )}
+                              See All
+                            </Link>
+                          </div>
                         </div>
                         {typeof window !== 'undefined' && 'Notification' in window && Notification.permission !== 'granted' && (
                           <div className="bg-primary/10 border-b border-borderColor px-3 py-2 flex items-center justify-between text-xs">
@@ -297,15 +314,22 @@ function App() {
                           </div>
                         )}
                         <div className="flex-1 overflow-y-auto divide-y divide-borderColor/60 custom-scrollbar">
-                          {notifications.length === 0 ? (
-                            <p className="text-textSecondary text-xs text-center py-6">No notifications yet.</p>
+                          {unreadNotifications.length === 0 ? (
+                            <p className="text-textSecondary text-xs text-center py-6">No unread notifications.</p>
                           ) : (
-                            notifications.map(n => (
+                            unreadNotifications.map(n => (
                               <div
                                 key={n.id}
-                                className={`p-3 text-xs text-left transition-colors ${!n.read && !n.isRead ? 'bg-card/90 border-l-2 border-primary' : 'hover:bg-card/50'}`}
+                                onClick={async () => {
+                                  try {
+                                    await markNotificationAsRead(n.id);
+                                    fetchNotifications();
+                                  } catch { }
+                                }}
+                                title="Click to mark as read"
+                                className="p-3 text-xs text-left transition-colors bg-card/90 border-l-2 border-primary hover:bg-card cursor-pointer"
                               >
-                                <p className={`font-semibold mb-1 ${!n.read && !n.isRead ? 'text-white' : 'text-textSecondary'}`}>
+                                <p className="font-semibold mb-1 text-white">
                                   {n.title}
                                 </p>
                                 <p className="text-textSecondary text-[11px] leading-relaxed whitespace-pre-wrap">{n.message}</p>
@@ -315,6 +339,16 @@ function App() {
                               </div>
                             ))
                           )}
+                        </div>
+                        <div className="px-3 py-2 border-t border-borderColor bg-card flex items-center justify-between text-[11px]">
+                          <span className="text-textSecondary">{notifications.length} total alerts</span>
+                          <Link
+                            to="/notifications"
+                            onClick={() => setIsNotificationsOpen(false)}
+                            className="font-bold text-primary hover:underline"
+                          >
+                            See All Notifications →
+                          </Link>
                         </div>
                       </div>
                     )}
@@ -471,6 +505,7 @@ function App() {
               <Route path="/profile/edit" element={<EditProfile />} />
               <Route path="/profile/history" element={<MatchHistory />} />
               <Route path="/wallet" element={<WalletDashboard />} />
+              <Route path="/notifications" element={<Notifications />} />
               <Route path="/support" element={<Support />} />
               <Route path="/request-super-admin" element={<MakeSuperAdminPage />} />
               <Route path="/request-super-admin/*" element={<MakeSuperAdminPage />} />
