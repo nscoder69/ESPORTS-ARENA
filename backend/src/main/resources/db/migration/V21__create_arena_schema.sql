@@ -1,0 +1,180 @@
+CREATE TABLE IF NOT EXISTS arenas (
+    id VARCHAR(36) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    poster_url LONGTEXT,
+    team_type VARCHAR(20) NOT NULL,
+    status VARCHAR(40) NOT NULL DEFAULT 'DRAFT',
+    match_mode VARCHAR(30),
+    advancement_type VARCHAR(30) NOT NULL,
+    entry_fee DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    prize_pool DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    min_level INT NOT NULL DEFAULT 1,
+    min_teams INT NOT NULL DEFAULT 2,
+    max_teams INT,
+    matches_per_team INT,
+    lobby_size INT NOT NULL DEFAULT 13,
+    finalist_count INT NOT NULL DEFAULT 13,
+    total_rounds INT,
+    rest_gap_minutes INT NOT NULL DEFAULT 10,
+    shuffle_strategy VARCHAR(30) NOT NULL DEFAULT 'RANDOM',
+    scoring_config_json LONGTEXT,
+    rules_json LONGTEXT,
+    reg_open_at DATETIME(6),
+    reg_close_at DATETIME(6),
+    created_by_id VARCHAR(36),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    FOREIGN KEY (created_by_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS arena_teams (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    team_id VARCHAR(36),
+    captain_id VARCHAR(36) NOT NULL,
+    team_name VARCHAR(150) NOT NULL,
+    invite_code VARCHAR(16),
+    status VARCHAR(30) NOT NULL DEFAULT 'REGISTERED',
+    payment_status VARCHAR(30) NOT NULL DEFAULT 'FREE',
+    entry_fee_paid DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    eliminated_in_round INT,
+    seed INT,
+    unpaired_count INT NOT NULL DEFAULT 0,
+    filler_count INT NOT NULL DEFAULT 0,
+    challenge_count INT NOT NULL DEFAULT 0,
+    has_been_challenged BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE KEY uk_arena_invite_code (invite_code),
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE,
+    FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL,
+    FOREIGN KEY (captain_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS arena_team_members (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    arena_team_id VARCHAR(36) NOT NULL,
+    user_id VARCHAR(36) NOT NULL,
+    member_role VARCHAR(30) NOT NULL DEFAULT 'Player',
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_arena_user_reg (arena_id, user_id),
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE,
+    FOREIGN KEY (arena_team_id) REFERENCES arena_teams(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS arena_rounds (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    round_no INT NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'IN_PROGRESS',
+    rules_snapshot_json LONGTEXT,
+    scoring_snapshot_json LONGTEXT,
+    shuffle_seed BIGINT NOT NULL,
+    met_before_snapshot LONGTEXT,
+    proposed_advancement_json LONGTEXT,
+    final_lobby BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE KEY uk_arena_round_no (arena_id, round_no),
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS arena_matches (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    round_id VARCHAR(36) NOT NULL,
+    lobby_no INT NOT NULL DEFAULT 1,
+    match_kind VARCHAR(30) NOT NULL DEFAULT 'REGULAR',
+    team_a_id VARCHAR(36),
+    team_b_id VARCHAR(36),
+    counts_for_team_id VARCHAR(36),
+    winner_id VARCHAR(36),
+    room_id VARCHAR(100),
+    room_password VARCHAR(100),
+    scheduled_at DATETIME(6),
+    status VARCHAR(30) NOT NULL DEFAULT 'SCHEDULED',
+    dispute_reason TEXT,
+    forfeit_team_id VARCHAR(36),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE,
+    FOREIGN KEY (round_id) REFERENCES arena_rounds(id) ON DELETE CASCADE,
+    FOREIGN KEY (team_a_id) REFERENCES arena_teams(id) ON DELETE SET NULL,
+    FOREIGN KEY (team_b_id) REFERENCES arena_teams(id) ON DELETE SET NULL,
+    FOREIGN KEY (counts_for_team_id) REFERENCES arena_teams(id) ON DELETE SET NULL,
+    FOREIGN KEY (winner_id) REFERENCES arena_teams(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_match_participants (
+    id VARCHAR(36) PRIMARY KEY,
+    match_id VARCHAR(36) NOT NULL,
+    arena_team_id VARCHAR(36) NOT NULL,
+    slot_no INT NOT NULL,
+    UNIQUE KEY uk_match_participant (match_id, arena_team_id),
+    FOREIGN KEY (match_id) REFERENCES arena_matches(id) ON DELETE CASCADE,
+    FOREIGN KEY (arena_team_id) REFERENCES arena_teams(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS arena_match_results (
+    id VARCHAR(36) PRIMARY KEY,
+    match_id VARCHAR(36) NOT NULL,
+    arena_team_id VARCHAR(36) NOT NULL,
+    placement INT,
+    kills INT NOT NULL DEFAULT 0,
+    rounds_won INT NOT NULL DEFAULT 0,
+    decider_winner BOOLEAN NOT NULL DEFAULT FALSE,
+    is_booyah BOOLEAN NOT NULL DEFAULT FALSE,
+    is_forfeit BOOLEAN NOT NULL DEFAULT FALSE,
+    bonus_points DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    points DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    counts_for_standings BOOLEAN NOT NULL DEFAULT TRUE,
+    screenshot_url LONGTEXT,
+    verified_by_id VARCHAR(36),
+    verified_at DATETIME(6),
+    edit_reason TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE KEY uk_match_team_result (match_id, arena_team_id),
+    FOREIGN KEY (match_id) REFERENCES arena_matches(id) ON DELETE CASCADE,
+    FOREIGN KEY (arena_team_id) REFERENCES arena_teams(id) ON DELETE CASCADE,
+    FOREIGN KEY (verified_by_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_standings (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    arena_team_id VARCHAR(36) NOT NULL,
+    total_points DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    booyahs INT NOT NULL DEFAULT 0,
+    kills INT NOT NULL DEFAULT 0,
+    round_diff INT NOT NULL DEFAULT 0,
+    matches_played INT NOT NULL DEFAULT 0,
+    best_last_placement INT,
+    team_rank INT,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_arena_standing_team (arena_id, arena_team_id),
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE,
+    FOREIGN KEY (arena_team_id) REFERENCES arena_teams(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS arena_audit_log (
+    id VARCHAR(36) PRIMARY KEY,
+    arena_id VARCHAR(36) NOT NULL,
+    actor_id VARCHAR(36),
+    actor_email VARCHAR(255),
+    action VARCHAR(80) NOT NULL,
+    before_json LONGTEXT,
+    after_json LONGTEXT,
+    reason TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (arena_id) REFERENCES arenas(id) ON DELETE CASCADE,
+    FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL
+);

@@ -11,6 +11,8 @@ import logo from './assets/obitoloo.png';
 import LoadingSpinner from './components/LoadingSpinner';
 
 const Home = React.lazy(() => import('./pages/Home'));
+const ArenasList = React.lazy(() => import('./pages/ArenasList'));
+const ArenaDetail = React.lazy(() => import('./pages/ArenaDetail'));
 const Login = React.lazy(() => import('./pages/Login'));
 const Signup = React.lazy(() => import('./pages/Signup'));
 const TournamentList = React.lazy(() => import('./pages/TournamentList'));
@@ -455,6 +457,8 @@ function App() {
           <Suspense fallback={<LoadingSpinner fullScreen text="Loading Esports Arena..." />}>
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/arenas" element={<ArenasList />} />
+              <Route path="/arenas/:id" element={<ArenaDetail />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />

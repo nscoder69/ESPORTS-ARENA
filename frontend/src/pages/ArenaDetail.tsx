@@ -1,0 +1,703 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+  Trophy, Users, Key, ShieldAlert, Copy, CheckCircle,
+  Swords, Flame, Flag, AlertTriangle, ArrowLeft, LogOut
+} from 'lucide-react';
+import {
+  type ArenaDto,
+  type ArenaTeamDto,
+  type ArenaRoundDto,
+  type ArenaStandingDto,
+  type ArenaPlayerMatchViewDto,
+  getPublicArenaById,
+  getPublicArenaTeams,
+  getPublicArenaRounds,
+  getArenaLeaderboard,
+  getMyArenaMatch,
+  registerSoloArena,
+  registerTeamArena,
+  joinArenaViaInvite,
+  withdrawArena,
+  flagMatchDispute,
+} from '../services/arenaService';
+import { getMyTeams } from '../services/teamService';
+import { getImageUrl } from '../services/api';
+import LoadingSpinner from '../components/LoadingSpinner';
+
+export default function ArenaDetail() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const isLoggedIn = Boolean(localStorage.getItem('token'));
+
+  const [arena, setArena] = useState<ArenaDto | null>(null);
+  const [teams, setTeams] = useState<ArenaTeamDto[]>([]);
+  const [rounds, setRounds] = useState<ArenaRoundDto[]>([]);
+  const [standings, setStandings] = useState<ArenaStandingDto[]>([]);
+  const [standingsView, setStandingsView] = useState<'OVERALL' | 'REMAINING' | 'ROUND'>('OVERALL');
+  const [standingsRoundNo, setStandingsRoundNo] = useState<number>(1);
+  const [myMatchView, setMyMatchView] = useState<ArenaPlayerMatchViewDto | null>(null);
+  const [myPermanentTeams, setMyPermanentTeams] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<'overview' | 'my-match' | 'standings' | 'brackets'>('overview');
+
+  // Registration form controls
+  const [regModeTab, setRegModeTab] = useState<'existing' | 'create' | 'invite'>('existing');
+  const [selectedTeamId, setSelectedTeamId] = useState('');
+  const [customTeamName, setCustomTeamName] = useState('');
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    if (!id) return;
+    try {
+      const [a, t, r, lb] = await Promise.all([
+        getPublicArenaById(id),
+        getPublicArenaTeams(id),
+        getPublicArenaRounds(id),
+        getArenaLeaderboard(id, standingsView, standingsView === 'ROUND' ? standingsRoundNo : undefined),
+      ]);
+      setArena(a);
+      setTeams(t);
+      setRounds(r);
+      setStandings(lb);
+      if (r.length > 0 && standingsRoundNo > r.length) {
+        setStandingsRoundNo(r[r.length - 1].roundNo);
+      }
+
+      if (isLoggedIn) {
+        const [mm, pt] = await Promise.all([
+          getMyArenaMatch(id).catch(() => null),
+          getMyTeams().catch(() => []),
+        ]);
+        setMyMatchView(mm);
+        setMyPermanentTeams(pt);
+        if (pt.length > 0 && !selectedTeamId) {
+          setSelectedTeamId(pt[0].id);
+        }
+      }
+    } catch (err) {
+      console.error('Failed loading Arena details', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [id, isLoggedIn, standingsView, standingsRoundNo, selectedTeamId]);
+
+  useEffect(() => {
+    loadData();
+    const handler = () => loadData();
+    window.addEventListener('arenasUpdated', handler);
+    window.addEventListener('walletUpdated', handler);
+    return () => {
+      window.removeEventListener('arenasUpdated', handler);
+      window.removeEventListener('walletUpdated', handler);
+    };
+  }, [loadData]);
+
+  const copyText = (text: string, tag: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(tag);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const requireAuthOrRedirect = () => {
+    if (!isLoggedIn) {
+      navigate('/login');
+      return false;
+    }
+    return true;
+  };
+
+  const handleSoloRegister = async () => {
+    if (!id || !requireAuthOrRedirect()) return;
+    setBusy(true);
+    try {
+      await registerSoloArena(id);
+      window.dispatchEvent(new CustomEvent('walletUpdated'));
+      await loadData();
+      setActiveTab('my-match');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Registration failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTeamRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id || !requireAuthOrRedirect()) return;
+    setBusy(true);
+    try {
+      if (regModeTab === 'invite') {
+        await joinArenaViaInvite(id, inviteCodeInput.trim());
+      } else if (regModeTab === 'existing') {
+        await registerTeamArena(id, { teamId: selectedTeamId });
+      } else {
+        await registerTeamArena(id, { teamName: customTeamName.trim() });
+      }
+      window.dispatchEvent(new CustomEvent('walletUpdated'));
+      await loadData();
+      setActiveTab('my-match');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Registration failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!id || !arena) return;
+    if (!confirm(`Withdraw from "${arena.name}"? Your entry fee (if any) will be refunded automatically.`)) return;
+    setBusy(true);
+    try {
+      await withdrawArena(id);
+      window.dispatchEvent(new CustomEvent('walletUpdated'));
+      await loadData();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Withdraw failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDispute = async (matchId: string) => {
+    const reason = prompt('Describe the score dispute or rule violation:');
+    if (!reason || !reason.trim()) return;
+    setBusy(true);
+    try {
+      await flagMatchDispute(matchId, reason.trim());
+      await loadData();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Dispute request failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <LoadingSpinner fullScreen text="Loading Arena..." />;
+  if (!arena) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+        <p className="text-white text-xl font-bold">Arena Not Found</p>
+        <button onClick={() => navigate('/')} className="btn-primary py-2 px-5 text-xs">
+          Back Home
+        </button>
+      </div>
+    );
+  }
+
+  const championStanding = arena.status === 'ARENA_COMPLETED'
+    ? standings.find((s) => s.teamStatus === 'CHAMPION') || standings[0]
+    : null;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <button
+        onClick={() => navigate(-1)}
+        className="text-xs font-bold text-textSecondary hover:text-white flex items-center gap-1 cursor-pointer"
+      >
+        <ArrowLeft size={14} /> Back
+      </button>
+
+      {/* Hero Poster & Header */}
+      <div className="glass-panel overflow-hidden border border-primary/30 shadow-card-dark">
+        {arena.posterUrl && (
+          <div className="relative h-56 sm:h-72 bg-background">
+            <img src={getImageUrl(arena.posterUrl)} alt={arena.name} className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-card via-card/50 to-transparent" />
+          </div>
+        )}
+        <div className="p-5 sm:p-7 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-primary/20 border border-primary/40 text-xs font-extrabold text-primary">
+                  {arena.status.replace(/_/g, ' ')}
+                </span>
+                <span className="px-2.5 py-0.5 rounded bg-elevated border border-borderColor text-xs font-bold text-white">
+                  {arena.teamType} • {arena.advancementType.replace('_', ' ')}
+                </span>
+                {arena.matchMode && (
+                  <span className="px-2.5 py-0.5 rounded bg-secondary/20 text-secondary text-xs font-bold">
+                    {arena.matchMode.replace('_', ' ')}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-display font-extrabold text-white">{arena.name}</h1>
+              {arena.description && <p className="text-sm text-textSecondary max-w-2xl">{arena.description}</p>}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
+              <div className="bg-elevated/80 border border-borderColor rounded-xl p-3 text-center">
+                <span className="text-[10px] text-textSecondary font-bold uppercase block">Prize Pool</span>
+                <strong className="text-lg text-gold font-extrabold">₹{arena.prizePool}</strong>
+              </div>
+              <div className="bg-elevated/80 border border-borderColor rounded-xl p-3 text-center">
+                <span className="text-[10px] text-textSecondary font-bold uppercase block">Entry Fee</span>
+                <strong className="text-lg text-white font-extrabold">
+                  {arena.entryFee > 0 ? `₹${arena.entryFee}` : 'FREE'}
+                </strong>
+              </div>
+              <div className="bg-elevated/80 border border-borderColor rounded-xl p-3 text-center col-span-2 sm:col-span-1">
+                <span className="text-[10px] text-textSecondary font-bold uppercase block">Min Level</span>
+                <strong className="text-lg text-primary font-extrabold">Lvl {arena.minLevel}+</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Champion Banner */}
+          {championStanding && (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-gold/20 via-primary/10 to-gold/20 border border-gold/40 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Trophy size={26} className="text-gold shrink-0" />
+                <div>
+                  <span className="text-[10px] uppercase tracking-widest text-gold font-extrabold block">Arena Champion</span>
+                  <strong className="text-xl text-white">{championStanding.teamName}</strong>
+                </div>
+              </div>
+              <div className="text-right text-xs text-textSecondary">
+                <div><strong className="text-gold">{championStanding.totalPoints}</strong> pts</div>
+                <div>{championStanding.booyahs} wins • {championStanding.kills} kills</div>
+              </div>
+            </div>
+          )}
+
+          {/* Eliminated Banner */}
+          {myMatchView?.eliminated && (
+            <div className="p-4 rounded-xl bg-secondary/15 border border-secondary/40 text-secondary flex items-center gap-3 text-xs sm:text-sm font-semibold">
+              <AlertTriangle size={20} className="shrink-0" />
+              <span>
+                Eliminated in Round {myMatchView.eliminatedInRound}. You can still view live brackets and overall standings below.
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-borderColor pb-1">
+        {(['overview', 'my-match', 'standings', 'brackets'] as const).map((tabKey) => {
+          if (tabKey === 'my-match' && !myMatchView?.registered) return null;
+          return (
+            <button
+              key={tabKey}
+              onClick={() => setActiveTab(tabKey)}
+              className={`px-4 py-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer border-b-2 transition-all ${
+                activeTab === tabKey ? 'text-primary border-primary' : 'text-textSecondary border-transparent hover:text-white'
+              }`}
+            >
+              {tabKey === 'overview'
+                ? `Overview & Teams (${teams.length})`
+                : tabKey === 'my-match'
+                ? 'My Match & Room'
+                : tabKey === 'standings'
+                ? 'Leaderboard'
+                : `Brackets (${rounds.length})`}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Content */}
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Registration Card */}
+          <div className="glass-panel p-5 space-y-4 h-fit border border-borderColor">
+            <h3 className="font-bold text-white flex items-center gap-2">
+              <Flame size={16} className="text-primary" /> Registration
+            </h3>
+
+            {myMatchView?.registered && myMatchView.myTeam ? (
+              <div className="space-y-3 text-xs">
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
+                    <CheckCircle size={14} /> Registered as {myMatchView.myTeam.teamName}
+                  </div>
+                  <div className="text-textSecondary">Status: <strong className="text-white">{myMatchView.myTeam.status}</strong></div>
+                  {myMatchView.myTeam.inviteCode && (
+                    <div className="flex items-center justify-between pt-2 border-t border-emerald-500/20">
+                      <span>Invite Code: <strong className="font-mono text-primary">{myMatchView.myTeam.inviteCode}</strong></span>
+                      <button
+                        onClick={() => copyText(myMatchView.myTeam!.inviteCode!, 'invite')}
+                        className="text-primary hover:underline cursor-pointer flex items-center gap-1"
+                      >
+                        <Copy size={12} /> {copiedId === 'invite' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {arena.status === 'REGISTRATION_OPEN' && (
+                  <button
+                    onClick={handleWithdraw}
+                    disabled={busy}
+                    className="w-full py-2 rounded-lg bg-secondary/15 border border-secondary/30 text-secondary text-xs font-bold hover:bg-secondary/25 cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut size={13} /> Withdraw Registration
+                  </button>
+                )}
+              </div>
+            ) : arena.status === 'REGISTRATION_OPEN' ? (
+              arena.teamType === 'SOLO' ? (
+                <div className="space-y-3 text-xs">
+                  <p className="text-textSecondary">
+                    1-tap instant Solo registration using your verified Free Fire profile. Entry fee: <strong className="text-gold">₹{arena.entryFee}</strong>.
+                  </p>
+                  <button onClick={handleSoloRegister} disabled={busy} className="btn-primary w-full py-2.5 text-xs font-bold">
+                    {isLoggedIn ? 'Register Solo Now' : 'Login to Register'}
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleTeamRegister} className="space-y-3 text-xs">
+                  <div className="flex gap-1 bg-elevated p-1 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setRegModeTab('existing')}
+                      className={`flex-1 py-1 rounded text-[11px] font-bold cursor-pointer ${regModeTab === 'existing' ? 'bg-primary text-black' : 'text-textSecondary'}`}
+                    >
+                      My Team
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRegModeTab('create')}
+                      className={`flex-1 py-1 rounded text-[11px] font-bold cursor-pointer ${regModeTab === 'create' ? 'bg-primary text-black' : 'text-textSecondary'}`}
+                    >
+                      New Squad
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRegModeTab('invite')}
+                      className={`flex-1 py-1 rounded text-[11px] font-bold cursor-pointer ${regModeTab === 'invite' ? 'bg-primary text-black' : 'text-textSecondary'}`}
+                    >
+                      Invite Code
+                    </button>
+                  </div>
+
+                  {regModeTab === 'existing' && (
+                    <div>
+                      <label className="text-textSecondary font-bold block mb-1">Select Your {arena.teamType} Team</label>
+                      {myPermanentTeams.length > 0 ? (
+                        <select value={selectedTeamId} onChange={(e) => setSelectedTeamId(e.target.value)} className="input-field w-full text-xs">
+                          {myPermanentTeams.map((t) => (
+                            <option key={t.id} value={t.id}>{t.name}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-amber-400">No existing teams found. Use &quot;New Squad&quot; to register and invite teammates!</p>
+                      )}
+                    </div>
+                  )}
+
+                  {regModeTab === 'create' && (
+                    <div>
+                      <label className="text-textSecondary font-bold block mb-1">Arena Team Name</label>
+                      <input
+                        required
+                        value={customTeamName}
+                        onChange={(e) => setCustomTeamName(e.target.value)}
+                        placeholder={`e.g. Inferno ${arena.teamType}`}
+                        className="input-field w-full text-xs"
+                      />
+                    </div>
+                  )}
+
+                  {regModeTab === 'invite' && (
+                    <div>
+                      <label className="text-textSecondary font-bold block mb-1">Arena Invite Code</label>
+                      <input
+                        required
+                        value={inviteCodeInput}
+                        onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                        placeholder="e.g. AR9X2K..."
+                        className="input-field w-full text-xs font-mono uppercase"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy || (regModeTab === 'existing' && myPermanentTeams.length === 0)}
+                    className="btn-primary w-full py-2.5 text-xs font-bold disabled:opacity-40"
+                  >
+                    {regModeTab === 'invite' ? 'Join Team' : `Register Team (₹${arena.entryFee})`}
+                  </button>
+                </form>
+              )
+            ) : (
+              <p className="text-xs text-textSecondary">
+                Registration is currently closed ({arena.status.replace(/_/g, ' ')}).
+              </p>
+            )}
+          </div>
+
+          {/* Registered Teams Roster Directory */}
+          <div className="lg:col-span-2 glass-panel p-5 space-y-4">
+            <h3 className="font-bold text-white flex items-center gap-2">
+              <Users size={16} className="text-primary" /> Registered Roster ({teams.length})
+            </h3>
+            {teams.length === 0 ? (
+              <p className="text-xs text-textSecondary">No teams registered yet. Be the first!</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-borderColor text-textSecondary uppercase text-[11px]">
+                      <th className="py-2.5 px-3 w-14">S.No</th>
+                      <th className="py-2.5 px-3">Team Name</th>
+                      <th className="py-2.5 px-3">Leader</th>
+                      <th className="py-2.5 px-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {teams.map((t, index) => {
+                      const leaderName =
+                        t.captainName ||
+                        t.members.find((m) => m.memberRole?.toLowerCase() === 'captain')?.gameName ||
+                        t.members[0]?.gameName ||
+                        '-';
+                      const otherMembers = t.members.filter(
+                        (m) => m.userId !== t.captainId && m.memberRole?.toLowerCase() !== 'captain'
+                      );
+                      return (
+                        <tr key={t.id} className="border-b border-borderColor/40 hover:bg-surfaceHighlight/40 transition-colors">
+                          <td className="py-3 px-3 font-mono font-bold text-primary">{index + 1}</td>
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-white">{t.teamName}</div>
+                            {otherMembers.length > 0 && (
+                              <div className="text-[11px] text-textSecondary mt-0.5">
+                                {otherMembers.map((m) => m.gameName).join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-gold">{leaderName}</td>
+                          <td className="py-3 px-3 text-right">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                t.status === 'ELIMINATED'
+                                  ? 'bg-secondary/20 text-secondary'
+                                  : t.status === 'CHAMPION'
+                                  ? 'bg-gold/20 text-gold'
+                                  : 'bg-emerald-500/20 text-emerald-400'
+                              }`}
+                            >
+                              {t.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'my-match' && myMatchView?.registered && (
+        <div className="space-y-4">
+          {!myMatchView.activeMatch ? (
+            <div className="glass-panel p-8 text-center text-sm text-textSecondary">
+              Round matchups have not started yet. Check back once Admin generates Round 1.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {myMatchView.myMatches?.map((m) => (
+                <div key={m.id} className="glass-panel p-5 border border-primary/30 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded bg-primary/20 text-primary font-bold text-xs">
+                        Round {m.roundNo} • Lobby #{m.lobbyNo}
+                      </span>
+                      {m.matchKind !== 'REGULAR' && (
+                        <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-xs font-bold">
+                          {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs font-bold text-textSecondary">{m.status}</span>
+                  </div>
+
+                  {!myMatchView.eliminated && (
+                    <div className="p-4 rounded-xl bg-elevated border border-primary/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <Key size={16} className="text-primary" />
+                        {m.roomId ? (
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span>Room ID: <strong className="text-white font-mono text-sm">{m.roomId}</strong></span>
+                            <button onClick={() => copyText(m.roomId!, `rid-${m.id}`)} className="text-primary hover:underline cursor-pointer">
+                              {copiedId === `rid-${m.id}` ? 'Copied' : 'Copy'}
+                            </button>
+                            <span>PWD: <strong className="text-white font-mono text-sm">{m.roomPassword || '-'}</strong></span>
+                            {m.roomPassword && (
+                              <button onClick={() => copyText(m.roomPassword!, `rpwd-${m.id}`)} className="text-primary hover:underline cursor-pointer">
+                                {copiedId === `rpwd-${m.id}` ? 'Copied' : 'Copy'}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-textSecondary">Room ID & Password will appear here once Admin opens your lobby.</span>
+                        )}
+                      </div>
+
+                      {m.status !== 'DISPUTED' && m.status !== 'VERIFIED' && (
+                        <button
+                          onClick={() => handleDispute(m.id)}
+                          disabled={busy}
+                          className="px-3 py-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Flag size={12} /> Flag Dispute
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {m.disputeReason && (
+                    <p className="text-xs text-secondary flex items-center gap-1.5">
+                      <ShieldAlert size={13} /> Dispute active: {m.disputeReason}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    {m.participants.map((p) => {
+                      const res = m.results.find((r) => r.arenaTeamId === p.arenaTeamId);
+                      return (
+                        <div key={p.arenaTeamId} className="flex items-center justify-between px-3 py-2 rounded bg-surfaceHighlight/60">
+                          <span className="font-semibold text-white">#{p.slotNo} {p.teamName}</span>
+                          {res ? (
+                            <span className="text-primary font-bold">
+                              {arena.matchMode === 'CLASH_SQUAD' ? `${res.roundsWon}R` : `P${res.placement ?? '-'}`} • {res.kills}K • {res.points} pts
+                            </span>
+                          ) : (
+                            <span className="text-textSecondary">Scheduled</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'standings' && (
+        <div className="glass-panel p-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {(['OVERALL', 'REMAINING', 'ROUND'] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setStandingsView(v)}
+                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  standingsView === v ? 'bg-primary text-black' : 'bg-elevated text-textSecondary hover:text-white'
+                }`}
+              >
+                {v === 'OVERALL' ? 'Overall Leaderboard' : v === 'REMAINING' ? 'Remaining Teams' : 'Per Round'}
+              </button>
+            ))}
+            {standingsView === 'ROUND' && rounds.length > 0 && (
+              <select
+                value={standingsRoundNo}
+                onChange={(e) => setStandingsRoundNo(Number(e.target.value))}
+                className="input-field py-1 px-2 text-xs"
+              >
+                {rounds.map((r) => (
+                  <option key={r.id} value={r.roundNo}>Round {r.roundNo}</option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-borderColor text-textSecondary uppercase">
+                  <th className="py-2.5 px-3">Rank</th>
+                  <th className="py-2.5 px-3">Team</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3">Wins / Booyahs</th>
+                  <th className="py-2.5 px-3">Kills</th>
+                  <th className="py-2.5 px-3 text-right">Points</th>
+                </tr>
+              </thead>
+              <tbody>
+                {standings.map((s) => (
+                  <tr key={s.arenaTeamId} className="border-b border-borderColor/40">
+                    <td className="py-2.5 px-3 font-extrabold text-gold">#{s.teamRank ?? '-'}</td>
+                    <td className="py-2.5 px-3 font-bold text-white">{s.teamName}</td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          s.teamStatus === 'CHAMPION'
+                            ? 'bg-gold/25 text-gold'
+                            : s.teamStatus === 'ELIMINATED'
+                            ? 'bg-secondary/20 text-secondary'
+                            : 'bg-emerald-500/20 text-emerald-400'
+                        }`}
+                      >
+                        {s.teamStatus}
+                        {s.eliminatedInRound ? ` (R${s.eliminatedInRound})` : ''}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-gold font-bold">{s.booyahs}</td>
+                    <td className="py-2.5 px-3 text-white">{s.kills}</td>
+                    <td className="py-2.5 px-3 text-right font-extrabold text-primary">{s.totalPoints}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'brackets' && (
+        <div className="space-y-5">
+          {rounds.length === 0 ? (
+            <div className="glass-panel p-8 text-center text-xs text-textSecondary">
+              Brackets and lobbies will appear once Admin closes registration and generates Round 1.
+            </div>
+          ) : (
+            rounds.map((r) => (
+              <div key={r.id} className="glass-panel p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-borderColor pb-2">
+                  <div className="flex items-center gap-2">
+                    <Swords size={15} className="text-primary" />
+                    <strong className="text-white text-sm">Round {r.roundNo}</strong>
+                    {r.finalLobby && <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-gold/20 text-gold">GRAND FINAL LOBBY</span>}
+                  </div>
+                  <span className="text-xs text-textSecondary">{r.status}</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {r.matches.map((m) => (
+                    <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
+                        <span className="text-[10px] text-textSecondary">{m.status}</span>
+                      </div>
+                      <div className="space-y-1">
+                        {m.participants.map((p) => (
+                          <div key={p.arenaTeamId} className="flex items-center justify-between">
+                            <span className={m.winnerId === p.arenaTeamId ? 'text-gold font-bold' : 'text-textSecondary'}>
+                              #{p.slotNo} {p.teamName} {m.winnerId === p.arenaTeamId ? '★' : ''}
+                            </span>
+                            {(() => {
+                              const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
+                              return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
+                            })()}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

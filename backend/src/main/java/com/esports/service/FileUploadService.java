@@ -15,53 +15,37 @@ public class FileUploadService {
     private final String UPLOAD_DIR = "uploads/avatars/";
 
     public String saveAvatar(MultipartFile file) throws IOException {
+        return saveImageWithBase64(file, UPLOAD_DIR, "", "");
+    }
+
+    private final String QR_UPLOAD_DIR = "uploads/qr/";
+    private final String ARENA_POSTER_UPLOAD_DIR = "uploads/arenas/";
+
+    public String saveQrCode(MultipartFile file) throws IOException {
+        return saveImageWithBase64(file, QR_UPLOAD_DIR, "qr_", ".png");
+    }
+
+    public String saveArenaPoster(MultipartFile file) throws IOException {
+        return saveImageWithBase64(file, ARENA_POSTER_UPLOAD_DIR, "arena_", ".png");
+    }
+
+    private String saveImageWithBase64(MultipartFile file, String uploadDir, String prefix, String defaultExt) throws IOException {
         if (file == null || file.isEmpty()) {
             return null;
         }
 
         // Also save to disk if path is writable
         try {
-            Path uploadPath = Paths.get(UPLOAD_DIR);
+            Path uploadPath = Paths.get(uploadDir);
             if (!Files.exists(uploadPath)) {
                 Files.createDirectories(uploadPath);
             }
             String originalFilename = file.getOriginalFilename();
-            String extension = "";
+            String extension = defaultExt;
             if (originalFilename != null && originalFilename.contains(".")) {
                 extension = originalFilename.substring(originalFilename.lastIndexOf("."));
             }
-            String newFilename = UUID.randomUUID().toString() + extension;
-            Path filePath = uploadPath.resolve(newFilename);
-            Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
-        } catch (Exception ignored) {}
-
-        // Convert to Base64 data URL for container persistent storage
-        String contentType = file.getContentType();
-        if (contentType == null || !contentType.startsWith("image/")) {
-            contentType = "image/png";
-        }
-        String base64Data = java.util.Base64.getEncoder().encodeToString(file.getBytes());
-        return "data:" + contentType + ";base64," + base64Data;
-    }
-
-    private final String QR_UPLOAD_DIR = "uploads/qr/";
-
-    public String saveQrCode(MultipartFile file) throws IOException {
-        if (file == null || file.isEmpty()) {
-            return null;
-        }
-
-        try {
-            Path uploadPath = Paths.get(QR_UPLOAD_DIR);
-            if (!Files.exists(uploadPath)) {
-                Files.createDirectories(uploadPath);
-            }
-            String originalFilename = file.getOriginalFilename();
-            String extension = ".png";
-            if (originalFilename != null && originalFilename.contains(".")) {
-                extension = originalFilename.substring(originalFilename.lastIndexOf("."));
-            }
-            String newFilename = "qr_" + UUID.randomUUID().toString() + extension;
+            String newFilename = prefix + UUID.randomUUID().toString() + extension;
             Path filePath = uploadPath.resolve(newFilename);
             Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception ignored) {}

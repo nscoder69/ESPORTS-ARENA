@@ -1,0 +1,297 @@
+package com.esports.arena;
+
+import com.esports.dto.arena.AdvancementConfirmRequest;
+import com.esports.dto.arena.ArenaMatchDto;
+import com.esports.dto.arena.ArenaScoreSubmitRequest;
+import com.esports.dto.arena.ArenaStandingDto;
+import com.esports.entity.*;
+import com.esports.repository.*;
+import com.esports.service.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class ArenaScoringAndEliminationTest {
+
+    @Mock private ArenaRepository arenaRepository;
+    @Mock private ArenaTeamRepository arenaTeamRepository;
+    @Mock private ArenaTeamMemberRepository arenaTeamMemberRepository;
+    @Mock private ArenaRoundRepository arenaRoundRepository;
+    @Mock private ArenaMatchRepository arenaMatchRepository;
+    @Mock private ArenaMatchParticipantRepository participantRepository;
+    @Mock private ArenaMatchResultRepository resultRepository;
+    @Mock private ArenaStandingRepository standingRepository;
+    @Mock private ArenaAuditLogRepository auditLogRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private NotificationService notificationService;
+    @Mock private RealtimeEventPublisher realtimeEventPublisher;
+
+    private ArenaAuditService auditService;
+    private ArenaScoringService scoringService;
+    private ArenaShuffleService shuffleService;
+    private ArenaEliminationService eliminationService;
+    private User adminUser;
+
+    @BeforeEach
+    void setUp() {
+        ObjectMapper objectMapper = new ObjectMapper();
+        auditService = new ArenaAuditService(
+                auditLogRepository, arenaTeamMemberRepository,
+                participantRepository, resultRepository, userRepository, objectMapper);
+        scoringService = new ArenaScoringService(
+                arenaRepository, arenaTeamRepository, arenaRoundRepository,
+                arenaMatchRepository, participantRepository, resultRepository,
+                standingRepository, userRepository, notificationService, realtimeEventPublisher, auditService);
+        shuffleService = new ArenaShuffleService(
+                arenaRepository, arenaTeamRepository, arenaRoundRepository,
+                arenaMatchRepository, participantRepository, standingRepository,
+                notificationService, realtimeEventPublisher, auditService);
+        eliminationService = new ArenaEliminationService(
+                arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
+                arenaRoundRepository, arenaMatchRepository, participantRepository,
+                resultRepository, standingRepository, userRepository, notificationService,
+                realtimeEventPublisher, auditService, scoringService, shuffleService, objectMapper);
+
+        Role adminRole = new Role();
+        adminRole.setName("ROLE_SUPER_ADMIN");
+        adminUser = new User();
+        adminUser.setId(UUID.randomUUID());
+        adminUser.setEmail("superadmin@test.com");
+        adminUser.setRole(adminRole);
+        when(userRepository.findByEmail("superadmin@test.com")).thenReturn(Optional.of(adminUser));
+    }
+
+    @Test
+    void clashSquadScoringAwardsCloseLossHalfPointAndRequires4v4Decider() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setArena(arena);
+        round.setRoundNo(1);
+        round.setStatus(ArenaRoundStatus.IN_PROGRESS);
+
+        ArenaTeam teamA = team(arena, "Alpha");
+        ArenaTeam teamB = team(arena, "Bravo");
+
+        ArenaMatch match = new ArenaMatch();
+        match.setId(UUID.randomUUID());
+        match.setArena(arena);
+        match.setRound(round);
+        match.setMatchKind(ArenaMatchKind.REGULAR);
+        match.setTeamA(teamA);
+        match.setTeamB(teamB);
+
+        List<ArenaMatchParticipant> participants = List.of(
+                participant(match, teamA, 1),
+                participant(match, teamB, 2)
+        );
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(match.getId())).thenReturn(Optional.of(match));
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(match.getId())).thenReturn(participants);
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(teamA, teamB));
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(match));
+
+        List<ArenaMatchResult> savedResults = new ArrayList<>();
+        when(resultRepository.save(any())).thenAnswer(inv -> {
+            ArenaMatchResult r = inv.getArgument(0);
+            savedResults.add(r);
+            return r;
+        });
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(match.getId())).thenReturn(List.of());
+        when(resultRepository.findByMatchIdInAndIsDeletedFalse(any())).thenAnswer(inv -> savedResults);
+        when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // 4-4 tie WITHOUT deciderWinner throws 400
+        ArenaScoreSubmitRequest badReq = new ArenaScoreSubmitRequest();
+        badReq.setResults(List.of(csEntry(teamA.getId(), 4, false), csEntry(teamB.getId(), 4, false)));
+        assertThrows(ResponseStatusException.class,
+                () -> scoringService.submitMatchResults(match.getId(), badReq, adminUser.getEmail()));
+
+        // 4-4 WITH deciderWinner succeeds: winner=2.00, loser (>=3 rounds)=0.50
+        ArenaScoreSubmitRequest validReq = new ArenaScoreSubmitRequest();
+        validReq.setResults(List.of(csEntry(teamA.getId(), 4, true), csEntry(teamB.getId(), 4, false)));
+        ArenaMatchDto dto = scoringService.submitMatchResults(match.getId(), validReq, adminUser.getEmail());
+
+        assertEquals(teamA.getId(), dto.getWinnerId());
+        ArenaMatchResult resA = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamA.getId())).findFirst().orElseThrow();
+        ArenaMatchResult resB = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamB.getId())).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("2.00"), resA.getPoints());
+        assertEquals(new BigDecimal("0.50"), resB.getPoints());
+    }
+
+    @Test
+    void fillerMatchCountsOnlyForUnpairedTeamInStandings() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setArena(arena);
+        round.setRoundNo(1);
+        round.setStatus(ArenaRoundStatus.IN_PROGRESS);
+
+        ArenaTeam unpaired = team(arena, "Unpaired");
+        ArenaTeam fillerPartner = team(arena, "FillerPartner");
+
+        ArenaMatch fillerMatch = new ArenaMatch();
+        fillerMatch.setId(UUID.randomUUID());
+        fillerMatch.setArena(arena);
+        fillerMatch.setRound(round);
+        fillerMatch.setMatchKind(ArenaMatchKind.FILLER);
+        fillerMatch.setTeamA(unpaired);
+        fillerMatch.setTeamB(fillerPartner);
+        fillerMatch.setCountsForTeam(unpaired);
+
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(fillerMatch.getId())).thenReturn(Optional.of(fillerMatch));
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(fillerMatch.getId())).thenReturn(
+                List.of(participant(fillerMatch, unpaired, 1), participant(fillerMatch, fillerPartner, 2)));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()))
+                .thenReturn(List.of(unpaired, fillerPartner));
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()))
+                .thenReturn(List.of(fillerMatch));
+
+        List<ArenaMatchResult> savedResults = new ArrayList<>();
+        when(resultRepository.save(any())).thenAnswer(inv -> {
+            ArenaMatchResult r = inv.getArgument(0);
+            savedResults.add(r);
+            return r;
+        });
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(fillerMatch.getId())).thenReturn(List.of());
+        when(resultRepository.findByMatchIdInAndIsDeletedFalse(any())).thenAnswer(inv -> savedResults);
+        when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Filler partner wins 4-2 exhibition -> partner still must NOT gain standings points!
+        ArenaScoreSubmitRequest req = new ArenaScoreSubmitRequest();
+        req.setResults(List.of(csEntry(unpaired.getId(), 2, false), csEntry(fillerPartner.getId(), 4, false)));
+        scoringService.submitMatchResults(fillerMatch.getId(), req, adminUser.getEmail());
+
+        ArenaMatchResult unpairedRes = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(unpaired.getId())).findFirst().orElseThrow();
+        ArenaMatchResult partnerRes = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(fillerPartner.getId())).findFirst().orElseThrow();
+        assertTrue(unpairedRes.getCountsForStandings());
+        assertFalse(partnerRes.getCountsForStandings());
+
+        List<ArenaStandingDto> standings = scoringService.recomputeStandings(arena.getId());
+        ArenaStandingDto partnerStanding = standings.stream().filter(s -> s.getArenaTeamId().equals(fillerPartner.getId())).findFirst().orElseThrow();
+        assertEquals(0, partnerStanding.getMatchesPlayed());
+        assertEquals(new BigDecimal("0.00"), partnerStanding.getTotalPoints());
+    }
+
+    @Test
+    void overrideWithoutReasonThrowsAndRollbackRevertsCounters() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+
+        ArenaTeam t1 = team(arena, "Winner");
+        ArenaTeam t2 = team(arena, "Loser");
+        t2.setStatus(ArenaTeamStatus.ELIMINATED);
+        t2.setEliminatedInRound(1);
+        t1.setChallengeCount(1);
+        t1.setHasBeenChallenged(true);
+        t2.setUnpairedCount(1);
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setArena(arena);
+        round.setRoundNo(1);
+        round.setStatus(ArenaRoundStatus.COMPLETED);
+        round.setProposedAdvancementJson("{\"arenaId\":\"" + arena.getId() + "\",\"roundId\":\"" + round.getId() + "\",\"roundNo\":1,\"arenaCompletable\":true,\"finalLobbyNext\":false,\"advancingTeams\":[{\"arenaTeamId\":\"" + t1.getId() + "\",\"teamName\":\"Winner\"}],\"eliminatedTeams\":[{\"arenaTeamId\":\"" + t2.getId() + "\",\"teamName\":\"Loser\"}]}");
+
+        when(arenaRoundRepository.findByIdAndIsDeletedFalse(round.getId())).thenReturn(Optional.of(round));
+        when(arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())).thenReturn(Optional.of(round));
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(t1, t2));
+        when(arenaTeamRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Attempt manual override swap WITHOUT overrideReason
+        AdvancementConfirmRequest badOverride = new AdvancementConfirmRequest();
+        badOverride.setAdvancingTeamIds(List.of(t2.getId()));
+        badOverride.setEliminatedTeamIds(List.of(t1.getId()));
+        assertThrows(ResponseStatusException.class,
+                () -> eliminationService.confirmAdvancement(round.getId(), badOverride, adminUser.getEmail()));
+
+        // Now rollback round 1 -> restores t2 to ACTIVE and reverses challenge/unpaired counts
+        ArenaMatch challenge = new ArenaMatch();
+        challenge.setId(UUID.randomUUID());
+        challenge.setArena(arena);
+        challenge.setRound(round);
+        challenge.setMatchKind(ArenaMatchKind.CHALLENGE);
+        challenge.setTeamA(t2);
+        challenge.setTeamB(t1);
+        when(arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(round.getId()))
+                .thenReturn(List.of(challenge));
+        when(arenaRoundRepository.countByArenaIdAndIsDeletedFalse(arena.getId())).thenReturn(0L);
+
+        var restored = eliminationService.rollbackRound(round.getId(), "Fixture reset", adminUser.getEmail());
+        assertEquals(ArenaStatus.MODE_SELECTED, restored.getStatus());
+        assertEquals(ArenaTeamStatus.ACTIVE, t2.getStatus());
+        assertNull(t2.getEliminatedInRound());
+        assertEquals(0, t2.getUnpairedCount());
+        assertEquals(0, t1.getChallengeCount());
+        assertFalse(t1.getHasBeenChallenged());
+    }
+
+    private ArenaTeam team(Arena arena, String name) {
+        ArenaTeam t = new ArenaTeam();
+        t.setId(UUID.randomUUID());
+        t.setArena(arena);
+        t.setTeamName(name);
+        t.setStatus(ArenaTeamStatus.ACTIVE);
+        t.setCreatedAt(LocalDateTime.now());
+        User cap = new User();
+        cap.setId(UUID.randomUUID());
+        cap.setEmail(name.toLowerCase() + "@test.com");
+        t.setCaptain(cap);
+        return t;
+    }
+
+    private ArenaMatchParticipant participant(ArenaMatch m, ArenaTeam t, int slot) {
+        ArenaMatchParticipant p = new ArenaMatchParticipant();
+        p.setId(UUID.randomUUID());
+        p.setMatch(m);
+        p.setArenaTeam(t);
+        p.setSlotNo(slot);
+        return p;
+    }
+
+    private ArenaScoreSubmitRequest.TeamScoreEntry csEntry(UUID teamId, int rounds, boolean decider) {
+        ArenaScoreSubmitRequest.TeamScoreEntry e = new ArenaScoreSubmitRequest.TeamScoreEntry();
+        e.setArenaTeamId(teamId);
+        e.setRoundsWon(rounds);
+        e.setKills(10);
+        e.setDeciderWinner(decider);
+        return e;
+    }
+}

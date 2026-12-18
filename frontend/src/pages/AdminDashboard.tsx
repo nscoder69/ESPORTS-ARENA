@@ -12,9 +12,10 @@ import logo from '../assets/obitoloo.png';
 import qrImageDefault from '../assets/QR.jpeg';
 import API, { getImageUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
+import AdminArenasTab from '../components/admin/AdminArenasTab';
 
-type AdminTab = 'tournaments' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control';
-const VALID_ADMIN_TABS: readonly AdminTab[] = ['tournaments', 'users', 'support', 'deposits', 'withdrawals', 'game-verifications', 'payment-settings', 'access-control'];
+type AdminTab = 'tournaments' | 'arenas' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control';
+const VALID_ADMIN_TABS: readonly AdminTab[] = ['tournaments', 'arenas', 'users', 'support', 'deposits', 'withdrawals', 'game-verifications', 'payment-settings', 'access-control'];
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -117,6 +118,7 @@ const AdminDashboard = () => {
 
   const getInitialAdminView = (): AdminTab => {
     if (isSuperAdmin || hasPermission('MANAGE_TOURNAMENTS')) return 'tournaments';
+    if (hasPermission('MANAGE_ARENAS')) return 'arenas';
     if (hasPermission('MANAGE_USERS')) return 'users';
     if (hasPermission('MANAGE_SUPPORT')) return 'support';
     if (hasPermission('MANAGE_DEPOSITS')) return 'deposits';
@@ -141,7 +143,7 @@ const AdminDashboard = () => {
     }
   }, [currentTabFromUrl]);
 
-  const setAdminView = (view: 'tournaments' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control') => {
+  const setAdminView = (view: AdminTab) => {
     setAdminViewState(view);
     setSearchParams({ tab: view });
   };
@@ -976,32 +978,36 @@ const AdminDashboard = () => {
               <h1 className="text-4xl font-display font-bold text-white mb-2">
                 {adminView === 'tournaments'
                   ? 'Tournament Manager'
-                  : adminView === 'users'
-                    ? 'User Directory'
-                    : adminView === 'support'
-                      ? 'Customer Support Tickets'
-                      : adminView === 'deposits'
-                        ? 'Pending Deposits Approval'
-                        : adminView === 'withdrawals'
-                          ? 'Pending Withdrawals Approval'
-                          : adminView === 'payment-settings'
-                            ? 'UPI QR & Merchant Payment Configuration'
-                            : 'Sub-Admin Access & Permissions Control'}
+                  : adminView === 'arenas'
+                    ? 'Arena Championship Manager'
+                    : adminView === 'users'
+                      ? 'User Directory'
+                      : adminView === 'support'
+                        ? 'Customer Support Tickets'
+                        : adminView === 'deposits'
+                          ? 'Pending Deposits Approval'
+                          : adminView === 'withdrawals'
+                            ? 'Pending Withdrawals Approval'
+                            : adminView === 'payment-settings'
+                              ? 'UPI QR & Merchant Payment Configuration'
+                              : 'Sub-Admin Access & Permissions Control'}
               </h1>
               <p className="text-textSecondary text-sm max-w-xl">
                 {adminView === 'tournaments'
                   ? 'Oversee all active and upcoming tournaments. Select a tournament to view registered teams and manage brackets.'
-                  : adminView === 'users'
-                    ? 'Monitor user registration data, check activity statuses, and view player in-game identities.'
-                    : adminView === 'support'
-                      ? 'Manage customer complaints and help requests. Select a ticket to view details and reply.'
-                      : adminView === 'deposits'
-                        ? 'Review manual UPI deposit requests. Verify transaction UTR references with your bank account, then approve or reject.'
-                        : adminView === 'withdrawals'
-                          ? 'Review user withdrawal requests and approve or reject payouts.'
-                          : adminView === 'payment-settings'
-                            ? 'Super Admin Only: Dynamically update the platform deposit Merchant UPI ID and upload custom QR Code images.'
-                            : 'Super Admin Only: Create and manage Sub-Admins, assigning specific feature permissions.'}
+                  : adminView === 'arenas'
+                    ? 'Create multi-round Arena championships with Home posters, run the Mode & Lobby Calculator, shuffle brackets, verify scores, and track elimination standings.'
+                    : adminView === 'users'
+                      ? 'Monitor user registration data, check activity statuses, and view player in-game identities.'
+                      : adminView === 'support'
+                        ? 'Manage customer complaints and help requests. Select a ticket to view details and reply.'
+                        : adminView === 'deposits'
+                          ? 'Review manual UPI deposit requests. Verify transaction UTR references with your bank account, then approve or reject.'
+                          : adminView === 'withdrawals'
+                            ? 'Review user withdrawal requests and approve or reject payouts.'
+                            : adminView === 'payment-settings'
+                              ? 'Super Admin Only: Dynamically update the platform deposit Merchant UPI ID and upload custom QR Code images.'
+                              : 'Super Admin Only: Create and manage Sub-Admins, assigning specific feature permissions.'}
               </p>
             </div>
             {adminView === 'tournaments' && (
@@ -1019,6 +1025,14 @@ const AdminDashboard = () => {
                 className={`px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider transition-all relative whitespace-nowrap cursor-pointer ${adminView === 'tournaments' ? 'text-primary border-b-2 border-primary' : 'text-textSecondary hover:text-white'}`}
               >
                 Tournaments
+              </button>
+            )}
+            {(hasPermission('MANAGE_TOURNAMENTS') || hasPermission('MANAGE_ARENAS')) && (
+              <button
+                onClick={() => setAdminView('arenas')}
+                className={`px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider transition-all relative whitespace-nowrap cursor-pointer ${adminView === 'arenas' ? 'text-primary border-b-2 border-primary' : 'text-textSecondary hover:text-white'}`}
+              >
+                Arenas
               </button>
             )}
             {hasPermission('MANAGE_USERS') && (
@@ -1088,6 +1102,7 @@ const AdminDashboard = () => {
       </div>
 
       {((adminView === 'tournaments' && !hasPermission('MANAGE_TOURNAMENTS')) ||
+        (adminView === 'arenas' && !hasPermission('MANAGE_TOURNAMENTS') && !hasPermission('MANAGE_ARENAS')) ||
         (adminView === 'users' && !hasPermission('MANAGE_USERS')) ||
         (adminView === 'support' && !hasPermission('MANAGE_SUPPORT')) ||
         (adminView === 'deposits' && !hasPermission('MANAGE_DEPOSITS')) ||
@@ -1109,6 +1124,8 @@ const AdminDashboard = () => {
             </button>
           </div>
         </div>
+      ) : adminView === 'arenas' ? (
+        <AdminArenasTab />
       ) : adminView === 'tournaments' ? (
         <div className="flex-grow max-w-7xl mx-auto w-full px-6 py-8 flex flex-col md:flex-row gap-8">
 

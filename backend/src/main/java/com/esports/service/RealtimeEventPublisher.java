@@ -100,4 +100,37 @@ public class RealtimeEventPublisher {
             log.error("Failed to publish admin update event", e);
         }
     }
+
+    public void publishArenaUpdate(java.util.UUID arenaId, String updateType, Object payload) {
+        try {
+            RealtimeEventDto event = RealtimeEventDto.builder()
+                    .type(updateType != null ? updateType : "ARENA_UPDATE")
+                    .message(updateType != null ? updateType : "Arena updated")
+                    .data(payload)
+                    .build();
+            messagingTemplate.convertAndSend("/topic/arenas", event);
+            if (arenaId != null) {
+                messagingTemplate.convertAndSend("/topic/arenas/" + arenaId, event);
+            }
+        } catch (Exception e) {
+            log.error("Failed to publish arena update event for {}", arenaId, e);
+        }
+    }
+
+    public void publishArenaMatchRoomUpdate(java.util.UUID arenaId, java.util.UUID matchId, Object payload) {
+        if (arenaId == null) return;
+        try {
+            RealtimeEventDto event = RealtimeEventDto.builder()
+                    .type("ARENA_ROOM_UPDATED")
+                    .message("Match room credentials updated")
+                    .data(payload)
+                    .build();
+            messagingTemplate.convertAndSend("/topic/arenas/" + arenaId + "/rooms", event);
+            if (matchId != null) {
+                messagingTemplate.convertAndSend("/topic/arenas/matches/" + matchId, event);
+            }
+        } catch (Exception e) {
+            log.error("Failed to publish arena room update for match {}", matchId, e);
+        }
+    }
 }

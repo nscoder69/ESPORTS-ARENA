@@ -1,0 +1,671 @@
+package com.esports.service;
+
+import com.esports.dto.arena.*;
+import com.esports.entity.*;
+import com.esports.repository.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class ArenaEliminationService {
+
+    private final ArenaRepository arenaRepository;
+    private final ArenaTeamRepository arenaTeamRepository;
+    private final ArenaTeamMemberRepository arenaTeamMemberRepository;
+    private final ArenaRoundRepository arenaRoundRepository;
+    private final ArenaMatchRepository arenaMatchRepository;
+    private final ArenaMatchParticipantRepository participantRepository;
+    private final ArenaMatchResultRepository resultRepository;
+    private final ArenaStandingRepository standingRepository;
+    private final UserRepository userRepository;
+    private final NotificationService notificationService;
+    private final RealtimeEventPublisher realtimeEventPublisher;
+    private final ArenaAuditService auditService;
+    private final ArenaScoringService scoringService;
+    private final ArenaShuffleService shuffleService;
+    private final ObjectMapper objectMapper;
+
+    @Transactional(readOnly = true)
+    public List<ArenaRoundDto> getRounds(UUID arenaId, String userEmail) {
+        Arena arena = arenaRepository.findByIdAndIsDeletedFalse(arenaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+        boolean isAdmin = auditService.isAdminOrNull(userEmail);
+        if (!isAdmin && (arena.getStatus() == ArenaStatus.DRAFT || arena.getStatus() == ArenaStatus.CANCELLED)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not available");
+        }
+        List<ArenaRound> rounds = arenaRoundRepository.findByArenaIdAndIsDeletedFalseOrderByRoundNoAsc(arenaId);
+        return rounds.stream().map(round -> {
+            List<ArenaMatch> matches = arenaMatchRepository
+                    .findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(round.getId());
+            return ArenaRoundDto.builder()
+                    .id(round.getId())
+                    .arenaId(arenaId)
+                    .roundNo(round.getRoundNo())
+                    .status(round.getStatus())
+                    .shuffleSeed(round.getShuffleSeed())
+                    .finalLobby(round.getFinalLobby())
+                    .matches(matches.stream().map(m -> auditService.mapMatchDto(m, isAdmin)).collect(Collectors.toList()))
+                    .proposedAdvancementJson(isAdmin ? round.getProposedAdvancementJson() : null)
+                    .createdAt(round.getCreatedAt())
+                    .updatedAt(round.getUpdatedAt())
+                    .build();
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public ArenaPlayerMatchViewDto getPlayerMatchView(UUID arenaId, String userEmail) {
+        User user = userRepository.findByEmail(userEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        Arena arena = arenaRepository.findByIdAndIsDeletedFalse(arenaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+
+        ArenaTeamMember membership = arenaTeamMemberRepository.findByArenaIdAndUserId(arenaId, user.getId()).orElse(null);
+        if (membership == null || Boolean.TRUE.equals(membership.getArenaTeam().getIsDeleted())) {
+            return ArenaPlayerMatchViewDto.builder().registered(false).build();
+        }
+
+        ArenaTeam myTeam = membership.getArenaTeam();
+        boolean eliminated = myTeam.getStatus() == ArenaTeamStatus.ELIMINATED;
+        boolean canSeeRoom = myTeam.getStatus() == ArenaTeamStatus.ACTIVE || myTeam.getStatus() == ArenaTeamStatus.FINALIST;
+
+        List<ArenaMatchParticipant> participations = participantRepository.findByArenaTeamId(myTeam.getId());
+        List<ArenaMatch> myMatches = participations.stream()
+                .map(ArenaMatchParticipant::getMatch)
+                .filter(m -> !Boolean.TRUE.equals(m.getIsDeleted()) && !Boolean.TRUE.equals(m.getRound().getIsDeleted()))
+                .sorted(Comparator
+                        .comparingInt((ArenaMatch m) -> m.getRound().getRoundNo()).reversed()
+                        .thenComparingInt(ArenaMatch::getLobbyNo))
+                .toList();
+
+        List<ArenaMatchDto> matchDtos = myMatches.stream()
+                .map(m -> {
+                    boolean activeMatch = canSeeRoom && m.getRound().getStatus() == ArenaRoundStatus.IN_PROGRESS;
+                    return auditService.mapMatchDto(m, activeMatch);
+                })
+                .collect(Collectors.toList());
+
+        ArenaStandingDto myStanding = standingRepository.findByArenaIdAndArenaTeamId(arenaId, myTeam.getId())
+                .map(scoringService::mapStandingDto)
+                .orElse(null);
+
+        Integer currentRound = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arenaId)
+                .map(ArenaRound::getRoundNo)
+                .orElse(0);
+
+        return ArenaPlayerMatchViewDto.builder()
+                .registered(true)
+                .myTeam(auditService.mapTeamDto(myTeam, true))
+                .myStanding(myStanding)
+                .eliminated(eliminated)
+                .eliminatedInRound(myTeam.getEliminatedInRound())
+                .currentRoundNo(currentRound)
+                .myMatches(matchDtos)
+                .activeMatch(matchDtos.isEmpty() ? null : matchDtos.get(0))
+                .build();
+    }
+
+    @Transactional
+    public AdvancementProposalDto completeRound(UUID roundId, String adminEmail) {
+        User admin = auditService.verifyAdmin(adminEmail);
+        ArenaRound round = arenaRoundRepository.findByIdAndIsDeletedFalse(roundId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Round not found"));
+        Arena arena = arenaRepository.findByIdForUpdate(round.getArena().getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+
+        if (round.getStatus() == ArenaRoundStatus.COMPLETED) {
+            return parseProposalOrBuild(arena, round);
+        }
+
+        List<ArenaMatch> matches = arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(roundId);
+        List<ArenaMatch> unverified = matches.stream()
+                .filter(m -> m.getStatus() != ArenaMatchStatus.VERIFIED)
+                .toList();
+        if (!unverified.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    unverified.size() + " match(es) are not yet VERIFIED (resolve all pending/disputed matches first).");
+        }
+
+        scoringService.recomputeStandings(arena.getId());
+
+        AdvancementProposalDto proposal = buildProposal(arena, round, matches);
+        round.setProposedAdvancementJson(auditService.toJson(proposal));
+        round.setStatus(ArenaRoundStatus.COMPLETED);
+        arenaRoundRepository.save(round);
+
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+        arenaRepository.save(arena);
+
+        auditService.log(arena, admin, "ROUND_COMPLETED", Map.of("roundNo", round.getRoundNo()),
+                Map.of("advancing", proposal.getAdvancingTeams().size(), "eliminated", proposal.getEliminatedTeams().size()), null);
+
+        realtimeEventPublisher.publishArenaUpdate(arena.getId(), "ARENA_ROUND_COMPLETED",
+                shuffleService.toRoundDto(round, matches));
+        return proposal;
+    }
+
+    @Transactional
+    public ArenaDto confirmAdvancement(UUID roundId, AdvancementConfirmRequest req, String adminEmail) {
+        User admin = auditService.verifyAdmin(adminEmail);
+        ArenaRound round = arenaRoundRepository.findByIdAndIsDeletedFalse(roundId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Round not found"));
+        Arena arena = arenaRepository.findByIdForUpdate(round.getArena().getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+
+        if (round.getStatus() != ArenaRoundStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete round & verify matches before confirming advancement");
+        }
+
+        List<ArenaMatch> roundMatches = arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(roundId);
+        AdvancementProposalDto proposed = parseProposalOrBuild(arena, round);
+        Set<UUID> proposedAdvIds = proposed.getAdvancingTeams().stream()
+                .map(AdvancementProposalDto.CandidateTeamDto::getArenaTeamId)
+                .collect(Collectors.toSet());
+        Set<UUID> proposedElimIds = proposed.getEliminatedTeams().stream()
+                .map(AdvancementProposalDto.CandidateTeamDto::getArenaTeamId)
+                .collect(Collectors.toSet());
+
+        Set<UUID> chosenAdvIds = req != null && req.getAdvancingTeamIds() != null
+                ? new LinkedHashSet<>(req.getAdvancingTeamIds())
+                : proposedAdvIds;
+        Set<UUID> chosenElimIds = req != null && req.getEliminatedTeamIds() != null
+                ? new LinkedHashSet<>(req.getEliminatedTeamIds())
+                : proposedElimIds;
+
+        boolean isOverridden = !chosenAdvIds.equals(proposedAdvIds) || !chosenElimIds.equals(proposedElimIds);
+        if (isOverridden && (req == null || req.getOverrideReason() == null || req.getOverrideReason().isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Override reason is mandatory when altering automatic advancement/elimination results");
+        }
+
+        List<ArenaTeam> arenaTeams = arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId());
+        Map<UUID, ArenaTeam> teamMap = arenaTeams.stream().collect(Collectors.toMap(ArenaTeam::getId, t -> t));
+
+        boolean finishArena = req != null && req.getCompleteArena() != null
+                ? Boolean.TRUE.equals(req.getCompleteArena())
+                : (Boolean.TRUE.equals(proposed.getArenaCompletable())
+                || (arena.getAdvancementType() == ArenaAdvancementType.ELIMINATION && chosenAdvIds.size() <= 1 && !chosenAdvIds.isEmpty()));
+
+        UUID championId = req != null && req.getChampionTeamId() != null
+                ? req.getChampionTeamId()
+                : proposed.getProposedChampionTeamId();
+        if (finishArena && championId == null) {
+            championId = chosenAdvIds.stream().findFirst().orElseGet(() ->
+                    standingRepository.findOrderedByArenaId(arena.getId()).stream()
+                            .map(s -> s.getArenaTeam().getId())
+                            .findFirst().orElse(null));
+        }
+
+        int finalistCap = arena.getFinalistCount() != null ? arena.getFinalistCount() : arena.getLobbySize();
+        boolean nextFinalLobby = !finishArena
+                && arena.getAdvancementType() == ArenaAdvancementType.ELIMINATION
+                && arena.getMatchMode() == ArenaMatchMode.FULL_MAP
+                && chosenAdvIds.size() > 1
+                && chosenAdvIds.size() <= finalistCap;
+
+        for (UUID elimId : chosenElimIds) {
+            ArenaTeam t = teamMap.get(elimId);
+            if (t != null && !elimId.equals(championId)) {
+                t.setStatus(ArenaTeamStatus.ELIMINATED);
+                t.setEliminatedInRound(round.getRoundNo());
+                arenaTeamRepository.save(t);
+                safeNotify(t.getCaptain(),
+                        "Arena Update: Eliminated in Round " + round.getRoundNo(),
+                        "Your team '" + t.getTeamName() + "' was eliminated in Round " + round.getRoundNo()
+                                + " of '" + arena.getName() + "'. Standings remain visible.");
+            }
+        }
+
+        for (UUID advId : chosenAdvIds) {
+            ArenaTeam t = teamMap.get(advId);
+            if (t == null) continue;
+            if (finishArena) {
+                t.setStatus(advId.equals(championId) ? ArenaTeamStatus.CHAMPION : ArenaTeamStatus.COMPLETED);
+            } else {
+                t.setStatus(nextFinalLobby ? ArenaTeamStatus.FINALIST : ArenaTeamStatus.ACTIVE);
+            }
+            t.setEliminatedInRound(null);
+            arenaTeamRepository.save(t);
+            if (!finishArena) {
+                safeNotify(t.getCaptain(),
+                        "Qualified for Next Round: " + arena.getName(),
+                        "'" + t.getTeamName() + "' advanced past Round " + round.getRoundNo()
+                                + (nextFinalLobby ? " into the Grand Final Lobby!" : "!"));
+            }
+        }
+
+        if (finishArena) {
+            if (championId != null && teamMap.containsKey(championId)) {
+                ArenaTeam champ = teamMap.get(championId);
+                champ.setStatus(ArenaTeamStatus.CHAMPION);
+                arenaTeamRepository.save(champ);
+                safeNotify(champ.getCaptain(),
+                        "Arena Champion: " + arena.getName(),
+                        "Congratulations! '" + champ.getTeamName() + "' is Champion of '" + arena.getName() + "'!");
+            }
+            arena.setStatus(ArenaStatus.ARENA_COMPLETED);
+        } else {
+            arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+        }
+        Arena saved = arenaRepository.save(arena);
+
+        auditService.log(saved, admin,
+                isOverridden ? "ADVANCEMENT_OVERRIDDEN" : "ADVANCEMENT_CONFIRMED",
+                Map.of("proposedAdvancing", proposedAdvIds.size(), "proposedEliminated", proposedElimIds.size()),
+                Map.of("confirmedAdvancing", chosenAdvIds.size(), "confirmedEliminated", chosenElimIds.size(),
+                        "arenaCompleted", finishArena, "championId", String.valueOf(championId)),
+                req != null ? req.getOverrideReason() : null);
+
+        realtimeEventPublisher.publishArenaUpdate(saved.getId(), "ARENA_ADVANCEMENT_CONFIRMED",
+                Map.of("roundNo", round.getRoundNo(), "arenaCompleted", finishArena, "roundCount", roundMatches.size()));
+        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", Map.of("id", saved.getId(), "status", saved.getStatus()));
+
+        return arenaDtoForAdmin(saved);
+    }
+
+    @Transactional
+    public ArenaDto rollbackRound(UUID roundId, String reason, String adminEmail) {
+        if (reason == null || reason.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reason is required to roll back a round");
+        }
+        User admin = auditService.verifyAdmin(adminEmail);
+        ArenaRound round = arenaRoundRepository.findByIdAndIsDeletedFalse(roundId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Round not found"));
+        Arena arena = arenaRepository.findByIdForUpdate(round.getArena().getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+
+        ArenaRound latest = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No rounds found"));
+        if (!latest.getId().equals(roundId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Only the latest round (Round " + latest.getRoundNo() + ") can be rolled back");
+        }
+
+        List<ArenaMatch> matches = arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(roundId);
+        List<UUID> matchIds = matches.stream().map(ArenaMatch::getId).toList();
+
+        // Snapshot before deletion
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("roundNo", round.getRoundNo());
+        snapshot.put("seed", round.getShuffleSeed());
+        snapshot.put("matchCount", matches.size());
+        snapshot.put("arenaStatusBefore", arena.getStatus().name());
+
+        // Revert team eliminations from this round and revert unpaired/filler/challenge counters
+        List<ArenaTeam> teams = arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId());
+        for (ArenaTeam t : teams) {
+            boolean dirty = false;
+            if (Objects.equals(t.getEliminatedInRound(), round.getRoundNo())) {
+                t.setStatus(ArenaTeamStatus.ACTIVE);
+                t.setEliminatedInRound(null);
+                dirty = true;
+            } else if (t.getStatus() == ArenaTeamStatus.CHAMPION || t.getStatus() == ArenaTeamStatus.COMPLETED) {
+                t.setStatus(ArenaTeamStatus.ACTIVE);
+                dirty = true;
+            }
+            if (dirty) {
+                arenaTeamRepository.save(t);
+            }
+        }
+
+        for (ArenaMatch m : matches) {
+            if (m.getMatchKind() == ArenaMatchKind.FILLER) {
+                if (m.getTeamA() != null && m.getTeamA().getUnpairedCount() > 0) {
+                    m.getTeamA().setUnpairedCount(m.getTeamA().getUnpairedCount() - 1);
+                    arenaTeamRepository.save(m.getTeamA());
+                }
+                if (m.getTeamB() != null && m.getTeamB().getFillerCount() > 0) {
+                    m.getTeamB().setFillerCount(m.getTeamB().getFillerCount() - 1);
+                    arenaTeamRepository.save(m.getTeamB());
+                }
+            } else if (m.getMatchKind() == ArenaMatchKind.CHALLENGE) {
+                if (m.getTeamA() != null && m.getTeamA().getUnpairedCount() > 0) {
+                    m.getTeamA().setUnpairedCount(m.getTeamA().getUnpairedCount() - 1);
+                    arenaTeamRepository.save(m.getTeamA());
+                }
+                if (m.getTeamB() != null && m.getTeamB().getChallengeCount() > 0) {
+                    int nextChallengeCount = m.getTeamB().getChallengeCount() - 1;
+                    m.getTeamB().setChallengeCount(nextChallengeCount);
+                    m.getTeamB().setHasBeenChallenged(nextChallengeCount > 0);
+                    arenaTeamRepository.save(m.getTeamB());
+                }
+            }
+        }
+
+        if (!matchIds.isEmpty()) {
+            resultRepository.deleteByMatchIdIn(matchIds);
+            participantRepository.deleteByMatchIdIn(matchIds);
+            arenaMatchRepository.deleteAll(matches);
+        }
+        arenaRoundRepository.delete(round);
+
+        long remainingRounds = arenaRoundRepository.countByArenaIdAndIsDeletedFalse(arena.getId());
+        arena.setStatus(remainingRounds > 0 ? ArenaStatus.ROUND_COMPLETED : ArenaStatus.MODE_SELECTED);
+        Arena saved = arenaRepository.save(arena);
+
+        scoringService.recomputeStandings(arena.getId());
+        auditService.log(saved, admin, "ROUND_ROLLED_BACK", snapshot,
+                Map.of("newStatus", saved.getStatus().name(), "remainingRounds", remainingRounds), reason.trim());
+
+        realtimeEventPublisher.publishArenaUpdate(arena.getId(), "ARENA_ROUND_ROLLED_BACK",
+                Map.of("rolledBackRoundNo", round.getRoundNo()));
+        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", Map.of("id", saved.getId(), "status", saved.getStatus()));
+        return arenaDtoForAdmin(saved);
+    }
+
+    // ---- Internal Proposal & Helper Logic ----
+
+    private AdvancementProposalDto buildProposal(Arena arena, ArenaRound round, List<ArenaMatch> matches) {
+        List<ArenaTeam> allTeams = arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId());
+        List<ArenaTeam> activeTeams = allTeams.stream()
+                .filter(t -> t.getStatus() == ArenaTeamStatus.ACTIVE || t.getStatus() == ArenaTeamStatus.FINALIST)
+                .toList();
+
+        List<ArenaStanding> standings = standingRepository.findOrderedByArenaId(arena.getId());
+        standings.sort(ArenaScoringService.standingComparator());
+        Map<UUID, ArenaStanding> standingMap = standings.stream()
+                .collect(Collectors.toMap(s -> s.getArenaTeam().getId(), s -> s));
+
+        Map<UUID, BigDecimal> roundPointsMap = computeRoundPointsMap(matches);
+        ArenaEliminationRules rules = auditService.parseEliminationRules(
+                round.getRulesSnapshotJson() != null ? round.getRulesSnapshotJson() : arena.getRulesJson());
+
+        if (arena.getAdvancementType() == ArenaAdvancementType.POINT_BASED) {
+            List<AdvancementProposalDto.CandidateTeamDto> advancing = activeTeams.stream()
+                    .sorted(Comparator.comparing(t -> {
+                        ArenaStanding s = standingMap.get(t.getId());
+                        return s != null && s.getTeamRank() != null ? s.getTeamRank() : Integer.MAX_VALUE;
+                    }))
+                    .map(t -> toCandidate(t, standingMap.get(t.getId()), roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO),
+                            "Continues in Point-Based league"))
+                    .toList();
+
+            Integer targetRounds = arena.getTotalRounds() != null ? arena.getTotalRounds() : arena.getMatchesPerTeam();
+            boolean lastRoundReached = targetRounds != null && round.getRoundNo() >= targetRounds;
+            AdvancementProposalDto.CandidateTeamDto top = advancing.isEmpty() ? null : advancing.get(0);
+
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(lastRoundReached)
+                    .finalLobbyNext(false)
+                    .proposedChampionTeamId(lastRoundReached && top != null ? top.getArenaTeamId() : null)
+                    .proposedChampionTeamName(lastRoundReached && top != null ? top.getTeamName() : null)
+                    .advancingTeams(advancing)
+                    .eliminatedTeams(List.of())
+                    .summary(lastRoundReached ? "Final Point-Based round finished; ready to crown Champion." : "All active teams continue to next round.")
+                    .build();
+        }
+
+        if (arena.getMatchMode() == ArenaMatchMode.CLASH_SQUAD) {
+            return buildCsEliminationProposal(arena, round, matches, activeTeams, standingMap, roundPointsMap);
+        }
+        return buildFullMapEliminationProposal(arena, round, matches, activeTeams, standingMap, roundPointsMap, rules);
+    }
+
+    private AdvancementProposalDto buildCsEliminationProposal(
+            Arena arena,
+            ArenaRound round,
+            List<ArenaMatch> matches,
+            List<ArenaTeam> activeTeams,
+            Map<UUID, ArenaStanding> standingMap,
+            Map<UUID, BigDecimal> roundPointsMap) {
+
+        Set<UUID> advancingIds = new LinkedHashSet<>();
+        Set<UUID> eliminatedIds = new LinkedHashSet<>();
+
+        for (ArenaMatch m : matches) {
+            if (m.getWinner() == null) continue;
+            UUID winId = m.getWinner().getId();
+            if (m.getMatchKind() == ArenaMatchKind.REGULAR) {
+                advancingIds.add(winId);
+                if (m.getTeamA() != null && !m.getTeamA().getId().equals(winId)) eliminatedIds.add(m.getTeamA().getId());
+                if (m.getTeamB() != null && !m.getTeamB().getId().equals(winId)) eliminatedIds.add(m.getTeamB().getId());
+            } else if (m.getMatchKind() == ArenaMatchKind.CHALLENGE && m.getCountsForTeam() != null) {
+                UUID oddId = m.getCountsForTeam().getId();
+                if (oddId.equals(winId)) {
+                    advancingIds.add(oddId);
+                } else {
+                    eliminatedIds.add(oddId);
+                }
+            }
+        }
+        // Challenged opponent only advances/eliminates per its REGULAR match result above; never overwrite eliminated->advancing unless won regular match
+        eliminatedIds.removeAll(advancingIds);
+        for (ArenaTeam t : activeTeams) {
+            if (!advancingIds.contains(t.getId()) && !eliminatedIds.contains(t.getId())) {
+                advancingIds.add(t.getId());
+            }
+        }
+
+        List<AdvancementProposalDto.CandidateTeamDto> advancing = advancingIds.stream()
+                .map(id -> activeTeams.stream().filter(t -> t.getId().equals(id)).findFirst().orElse(null))
+                .filter(Objects::nonNull)
+                .map(t -> toCandidate(t, standingMap.get(t.getId()), roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO), "Won Round " + round.getRoundNo() + " match"))
+                .toList();
+        List<AdvancementProposalDto.CandidateTeamDto> eliminated = eliminatedIds.stream()
+                .map(id -> activeTeams.stream().filter(t -> t.getId().equals(id)).findFirst().orElse(null))
+                .filter(Objects::nonNull)
+                .map(t -> toCandidate(t, standingMap.get(t.getId()), roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO), "Lost Round " + round.getRoundNo() + " elimination match"))
+                .toList();
+
+        boolean completable = advancing.size() == 1;
+        AdvancementProposalDto.CandidateTeamDto champ = completable ? advancing.get(0) : null;
+
+        return AdvancementProposalDto.builder()
+                .arenaId(arena.getId())
+                .roundId(round.getId())
+                .roundNo(round.getRoundNo())
+                .arenaCompletable(completable)
+                .finalLobbyNext(advancing.size() == 2)
+                .proposedChampionTeamId(champ != null ? champ.getArenaTeamId() : null)
+                .proposedChampionTeamName(champ != null ? champ.getTeamName() : null)
+                .advancingTeams(advancing)
+                .eliminatedTeams(eliminated)
+                .summary(completable ? "1 team remains undefeated — ready to crown Champion!" : advancing.size() + " teams advance, " + eliminated.size() + " eliminated.")
+                .build();
+    }
+
+    private AdvancementProposalDto buildFullMapEliminationProposal(
+            Arena arena,
+            ArenaRound round,
+            List<ArenaMatch> matches,
+            List<ArenaTeam> activeTeams,
+            Map<UUID, ArenaStanding> standingMap,
+            Map<UUID, BigDecimal> roundPointsMap,
+            ArenaEliminationRules rules) {
+
+        List<ArenaTeam> rankedActive = activeTeams.stream()
+                .sorted(Comparator
+                        .comparing((ArenaTeam t) -> roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO), Comparator.reverseOrder())
+                        .thenComparing(t -> {
+                            ArenaStanding s = standingMap.get(t.getId());
+                            return s != null && s.getTeamRank() != null ? s.getTeamRank() : Integer.MAX_VALUE;
+                        }))
+                .toList();
+
+        if (Boolean.TRUE.equals(round.getFinalLobby())) {
+            ArenaTeam winner = rankedActive.isEmpty() ? null : rankedActive.get(0);
+            List<AdvancementProposalDto.CandidateTeamDto> adv = winner != null
+                    ? List.of(toCandidate(winner, standingMap.get(winner.getId()), roundPointsMap.getOrDefault(winner.getId(), BigDecimal.ZERO), "Grand Final Lobby Winner"))
+                    : List.of();
+            List<AdvancementProposalDto.CandidateTeamDto> elim = rankedActive.stream().skip(1)
+                    .map(t -> toCandidate(t, standingMap.get(t.getId()), roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO), "Finalist"))
+                    .toList();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(true)
+                    .finalLobbyNext(false)
+                    .proposedChampionTeamId(winner != null ? winner.getId() : null)
+                    .proposedChampionTeamName(winner != null ? winner.getTeamName() : null)
+                    .advancingTeams(adv)
+                    .eliminatedTeams(elim)
+                    .summary("Grand Final Lobby finished! Ready to crown Arena Champion.")
+                    .build();
+        }
+
+        Set<UUID> advancingIds = new LinkedHashSet<>();
+        if (rules.getTopKPerLobby() != null && rules.getTopKPerLobby() > 0) {
+            int k = rules.getTopKPerLobby();
+            for (ArenaMatch m : matches) {
+                List<ArenaMatchResult> mRes = resultRepository.findByMatchIdAndIsDeletedFalse(m.getId());
+                mRes.stream()
+                        .filter(r -> !Boolean.TRUE.equals(r.getIsForfeit()))
+                        .sorted(Comparator
+                                .comparing(ArenaMatchResult::getPoints, Comparator.reverseOrder())
+                                .thenComparingInt(r -> r.getPlacement() != null ? r.getPlacement() : 999))
+                        .limit(k)
+                        .forEach(r -> advancingIds.add(r.getArenaTeam().getId()));
+            }
+        } else if (rules.getAdvanceTopN() != null && rules.getAdvanceTopN() > 0) {
+            rankedActive.stream().limit(rules.getAdvanceTopN()).forEach(t -> advancingIds.add(t.getId()));
+        } else if (rules.getAdvancePercentage() != null && rules.getAdvancePercentage().doubleValue() > 0) {
+            int keep = Math.max(1, (int) Math.ceil(rankedActive.size() * (rules.getAdvancePercentage().doubleValue() / 100.0)));
+            rankedActive.stream().limit(keep).forEach(t -> advancingIds.add(t.getId()));
+        } else if (rules.getEliminateBottomN() != null && rules.getEliminateBottomN() > 0) {
+            int keep = Math.max(1, rankedActive.size() - rules.getEliminateBottomN());
+            rankedActive.stream().limit(keep).forEach(t -> advancingIds.add(t.getId()));
+        } else if (rules.getMinPointsThreshold() != null) {
+            BigDecimal threshold = rules.getMinPointsThreshold();
+            rankedActive.stream()
+                    .filter(t -> {
+                        BigDecimal rp = roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO);
+                        return rp.compareTo(threshold) >= 0;
+                    })
+                    .forEach(t -> advancingIds.add(t.getId()));
+            if (advancingIds.isEmpty() && !rankedActive.isEmpty()) {
+                advancingIds.add(rankedActive.get(0).getId());
+            }
+        } else {
+            int finalistCap = arena.getFinalistCount() != null ? arena.getFinalistCount() : arena.getLobbySize();
+            int keep = Math.max(Math.min(rankedActive.size(), finalistCap), Math.max(1, rankedActive.size() / 2));
+            rankedActive.stream().limit(keep).forEach(t -> advancingIds.add(t.getId()));
+        }
+
+        if (Boolean.TRUE.equals(rules.getAutoEliminateZeroPoints())) {
+            advancingIds.removeIf(id -> roundPointsMap.getOrDefault(id, BigDecimal.ZERO).compareTo(BigDecimal.ZERO) <= 0);
+        }
+
+        List<AdvancementProposalDto.CandidateTeamDto> advancing = new ArrayList<>();
+        List<AdvancementProposalDto.CandidateTeamDto> eliminated = new ArrayList<>();
+        for (ArenaTeam t : rankedActive) {
+            ArenaStanding st = standingMap.get(t.getId());
+            BigDecimal rp = roundPointsMap.getOrDefault(t.getId(), BigDecimal.ZERO);
+            if (advancingIds.contains(t.getId())) {
+                advancing.add(toCandidate(t, st, rp, "Qualified by Round " + round.getRoundNo() + " standings"));
+            } else {
+                eliminated.add(toCandidate(t, st, rp, "Below elimination cutoff"));
+            }
+        }
+
+        int finalistCap = arena.getFinalistCount() != null ? arena.getFinalistCount() : arena.getLobbySize();
+        boolean completable = advancing.size() == 1 || (matches.size() == 1 && rankedActive.size() <= finalistCap && round.getRoundNo() > 1);
+        boolean finalNext = !completable && advancing.size() > 1 && advancing.size() <= finalistCap;
+        AdvancementProposalDto.CandidateTeamDto top = advancing.isEmpty() ? null : advancing.get(0);
+
+        return AdvancementProposalDto.builder()
+                .arenaId(arena.getId())
+                .roundId(round.getId())
+                .roundNo(round.getRoundNo())
+                .arenaCompletable(completable)
+                .finalLobbyNext(finalNext)
+                .proposedChampionTeamId(completable && top != null ? top.getArenaTeamId() : null)
+                .proposedChampionTeamName(completable && top != null ? top.getTeamName() : null)
+                .advancingTeams(advancing)
+                .eliminatedTeams(eliminated)
+                .summary(finalNext
+                        ? advancing.size() + " finalists qualified for the Grand Final Lobby!"
+                        : advancing.size() + " advancing, " + eliminated.size() + " eliminated.")
+                .build();
+    }
+
+    private AdvancementProposalDto parseProposalOrBuild(Arena arena, ArenaRound round) {
+        if (round.getProposedAdvancementJson() != null && !round.getProposedAdvancementJson().isBlank()) {
+            try {
+                return objectMapper.readValue(round.getProposedAdvancementJson(), AdvancementProposalDto.class);
+            } catch (Exception ignored) {}
+        }
+        List<ArenaMatch> matches = arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(round.getId());
+        return buildProposal(arena, round, matches);
+    }
+
+    private Map<UUID, BigDecimal> computeRoundPointsMap(List<ArenaMatch> matches) {
+        Map<UUID, BigDecimal> pts = new HashMap<>();
+        if (matches.isEmpty()) return pts;
+        List<UUID> matchIds = matches.stream().map(ArenaMatch::getId).toList();
+        for (ArenaMatchResult r : resultRepository.findByMatchIdInAndIsDeletedFalse(matchIds)) {
+            if (!Boolean.TRUE.equals(r.getCountsForStandings())) continue;
+            pts.merge(r.getArenaTeam().getId(), r.getPoints() != null ? r.getPoints() : BigDecimal.ZERO, BigDecimal::add);
+        }
+        return pts;
+    }
+
+    private AdvancementProposalDto.CandidateTeamDto toCandidate(
+            ArenaTeam team,
+            ArenaStanding standing,
+            BigDecimal roundPoints,
+            String reason) {
+        return AdvancementProposalDto.CandidateTeamDto.builder()
+                .arenaTeamId(team.getId())
+                .teamName(team.getTeamName())
+                .rank(standing != null ? standing.getTeamRank() : null)
+                .totalPoints(standing != null ? standing.getTotalPoints() : BigDecimal.ZERO)
+                .booyahs(standing != null ? standing.getBooyahs() : 0)
+                .kills(standing != null ? standing.getKills() : 0)
+                .roundPoints(roundPoints)
+                .reason(reason)
+                .build();
+    }
+
+    private void safeNotify(User user, String title, String msg) {
+        try {
+            if (user != null) {
+                notificationService.createNotification(user, title, msg);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private ArenaDto arenaDtoForAdmin(Arena arena) {
+        List<ArenaTeam> teams = arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId());
+        long activeCount = teams.stream().filter(t -> t.getStatus() != ArenaTeamStatus.ELIMINATED).count();
+        Integer roundNo = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId())
+                .map(ArenaRound::getRoundNo).orElse(0);
+        return ArenaDto.builder()
+                .id(arena.getId())
+                .name(arena.getName())
+                .description(arena.getDescription())
+                .posterUrl(arena.getPosterUrl())
+                .teamType(arena.getTeamType())
+                .status(arena.getStatus())
+                .matchMode(arena.getMatchMode())
+                .advancementType(arena.getAdvancementType())
+                .entryFee(arena.getEntryFee())
+                .prizePool(arena.getPrizePool())
+                .minLevel(arena.getMinLevel())
+                .minTeams(arena.getMinTeams())
+                .maxTeams(arena.getMaxTeams())
+                .matchesPerTeam(arena.getMatchesPerTeam())
+                .lobbySize(arena.getLobbySize())
+                .finalistCount(arena.getFinalistCount())
+                .totalRounds(arena.getTotalRounds())
+                .currentRoundNo(roundNo)
+                .restGapMinutes(arena.getRestGapMinutes())
+                .shuffleStrategy(arena.getShuffleStrategy())
+                .scoringConfig(auditService.parseScoringConfig(arena.getScoringConfigJson()))
+                .eliminationRules(auditService.parseEliminationRules(arena.getRulesJson()))
+                .registeredTeamCount((long) teams.size())
+                .activeTeamCount(activeCount)
+                .build();
+    }
+}

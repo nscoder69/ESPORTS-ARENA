@@ -5,20 +5,36 @@ import { useState, useEffect } from 'react';
 import fullmapBg from '../assets/fullmap.webp';
 import clashsquadBg from '../assets/clashsquad.jpg';
 import { getAllTournaments } from '../services/tournamentService';
+import { getPublicArenas, type ArenaDto } from '../services/arenaService';
+import { getImageUrl } from '../services/api';
 import TournamentCard from '../components/TournamentCard';
 import { useNavigate } from 'react-router-dom';
 
 export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [tournaments, setTournaments] = useState<any[]>([]);
+  const [arenas, setArenas] = useState<ArenaDto[]>([]);
   const navigate = useNavigate();
+
+  const fetchArenas = async () => {
+    try {
+      const data = await getPublicArenas();
+      setArenas(data);
+    } catch {
+      // Silently keep Home unaffected if Arena endpoint unavailable
+    }
+  };
 
   useEffect(() => {
     const token = localStorage.getItem('token');
+    fetchArenas();
     if (token) {
       setIsLoggedIn(true);
       fetchTournaments();
     }
+    const handleArenaEvent = () => fetchArenas();
+    window.addEventListener('arenasUpdated', handleArenaEvent);
+    return () => window.removeEventListener('arenasUpdated', handleArenaEvent);
   }, []);
 
   const fetchTournaments = async () => {
@@ -40,9 +56,93 @@ export default function Home() {
     t => t.gameMode === 'Clash Squad' || t.gameMode === 'CLASH_SQUAD'
   ).slice(0, 3);
 
+  const featuredArena = arenas[0];
+
+  const renderArenaShowcase = () => {
+    if (arenas.length === 0) return null;
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full mb-10"
+      >
+        <div className="flex items-center justify-between mb-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold/15 border border-gold/40 text-[11px] font-extrabold text-gold shadow-gold-sm">
+            <Trophy size={13} className="text-gold" /> FEATURED ARENA CHAMPIONSHIP
+          </div>
+          {arenas.length > 1 && (
+            <Link to="/arenas" className="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+              All Arenas ({arenas.length}) <ChevronRight size={14} />
+            </Link>
+          )}
+        </div>
+
+        <Link
+          to={`/arenas/${featuredArena.id}`}
+          className="block rounded-2xl overflow-hidden border border-primary/40 hover:border-primary bg-card shadow-card-dark hover:shadow-fire-md transition-all group relative"
+        >
+          {featuredArena.posterUrl && (
+            <div className="relative h-52 sm:h-64 w-full overflow-hidden bg-background">
+              <img
+                src={getImageUrl(featuredArena.posterUrl)}
+                alt={featuredArena.name}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent" />
+            </div>
+          )}
+          <div className="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-primary/20 border border-primary/40 text-[10px] font-extrabold text-primary uppercase">
+                  {featuredArena.status.replace(/_/g, ' ')}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-elevated border border-borderColor text-[10px] font-bold text-white uppercase">
+                  {featuredArena.teamType} • {featuredArena.advancementType.replace('_', ' ')}
+                </span>
+                {featuredArena.isUserRegistered && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
+                    ✓ Registered
+                  </span>
+                )}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-display font-extrabold text-white group-hover:text-primary transition-colors">
+                {featuredArena.name}
+              </h2>
+              {featuredArena.description && (
+                <p className="text-textSecondary text-xs sm:text-sm line-clamp-2 max-w-2xl">
+                  {featuredArena.description}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 shrink-0">
+              <div className="bg-elevated/80 border border-borderColor rounded-xl px-3.5 py-2 text-center">
+                <span className="text-[10px] uppercase text-textSecondary font-bold block">Prize Pool</span>
+                <span className="text-base sm:text-lg font-extrabold text-gold">₹{featuredArena.prizePool}</span>
+              </div>
+              <div className="bg-elevated/80 border border-borderColor rounded-xl px-3.5 py-2 text-center">
+                <span className="text-[10px] uppercase text-textSecondary font-bold block">Entry Fee</span>
+                <span className="text-base sm:text-lg font-extrabold text-white">
+                  {featuredArena.entryFee > 0 ? `₹${featuredArena.entryFee}` : 'FREE'}
+                </span>
+              </div>
+              <span className="btn-primary py-2.5 px-5 text-xs font-bold flex items-center gap-1.5">
+                {featuredArena.status === 'REGISTRATION_OPEN' && !featuredArena.isUserRegistered ? 'Register Now' : 'Enter Arena'}
+                <ChevronRight size={15} />
+              </span>
+            </div>
+          </div>
+        </Link>
+      </motion.div>
+    );
+  };
+
   if (isLoggedIn) {
     return (
       <div className="flex flex-col items-center w-full max-w-6xl mx-auto px-4 sm:px-6 py-10">
+        {renderArenaShowcase()}
+
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -217,7 +317,9 @@ export default function Home() {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-primary/10 rounded-full blur-[140px] pointer-events-none" />
 
       {/* Hero Section */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-20 pb-16 text-center">
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-12 pb-16 text-center">
+        {arenas.length > 0 && <div className="text-left mb-10">{renderArenaShowcase()}</div>}
+
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

@@ -56,6 +56,16 @@ export const initRealtimeSync = (userEmail?: string) => {
         }
       });
 
+      // 1b. Global Arena Updates
+      client.subscribe('/topic/arenas', (message) => {
+        try {
+          const eventData = JSON.parse(message.body);
+          window.dispatchEvent(new CustomEvent('arenasUpdated', { detail: eventData }));
+        } catch (e) {
+          console.error('Failed to parse arena realtime event', e);
+        }
+      });
+
       // 2. User Specific Streams (Wallet, Notifications, Support)
       if (userEmail) {
         const cleanEmail = userEmail.trim().toLowerCase();

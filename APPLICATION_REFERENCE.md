@@ -93,6 +93,7 @@ All Flyway scripts live in `backend/src/main/resources/db/migration/`:
 | `V18__add_room_credentials_to_tournaments.sql` | Adds `tournaments.room_id VARCHAR(100)` & `room_password VARCHAR(100)`. |
 | `V19__add_min_level_and_game_level.sql` | Adds `users.game_level INT DEFAULT 1` & `tournaments.min_level INT DEFAULT 1`. |
 | `V20__create_game_profile_requests.sql` | Adds `users.game_profile_status VARCHAR(50) DEFAULT 'VERIFIED'` & creates `game_profile_requests` (`ON DELETE CASCADE` FK to `users`). |
+| `V21__create_arena_schema.sql` | Creates the 9 isolated Arena tables (`arenas`, `arena_teams`, `arena_team_members`, `arena_rounds`, `arena_matches`, `arena_match_participants`, `arena_match_results`, `arena_standings`, `arena_audit_log`). |
 
 ### JPA Entities & Repository Query Methods
 
@@ -396,6 +397,12 @@ Located in `backend/src/main/java/com/esports/dto/`:
   8. **`access-control`** (L2293–2383, SuperAdmin only): `fetchAdmins` (L520), `Promote Player` trigger, role/permission directory table, `handleOpenEditAdminModal` (L532), `togglePermission` (L538), `handleSaveAdminRoleAndPermissions` (L546), `handleConfirmSuperAdminPromotion` (L570).
 * **All 10 Modals**:
   * Edit Admin Access (L2387–2459), Promote Player Picker (L2462–2518), Reschedule (L2521–2540), Team Members (L2543–2589), Update Results (L2592–2718), Support Ticket Reply (L2721–2779), User Profile Details w/ Wallet + Stats + Transactions/Tournaments tabs (L2782–2971), Room Credentials (L2974–3027), Super Admin Security Confirmation Code (L3030–3099), Reject Game Verification Reason (L3102–3164).
+
+* **`AdminDashboard.tsx`**:
+  * Extended with `'arenas'` tab (`AdminArenasTab.tsx`, `AdminArenaCreateModal.tsx`, `AdminArenaRoundManager.tsx`) permitting `ROLE_SUPER_ADMIN` or `ROLE_ADMIN` with `MANAGE_TOURNAMENTS` / `MANAGE_ARENAS`.
+* **`Home.tsx` & Player Arena Routes (`App.tsx`)**:
+  * Conditional Top-of-Home Arena Poster Showcase renders ONLY when `getPublicArenas()` returns `>= 1` non-`DRAFT`, non-`CANCELLED` Arena; links to `/arenas` (`ArenasList.tsx`) and `/arenas/:id` (`ArenaDetail.tsx`) backed by `arenaService.ts` and STOMP `/topic/arenas` (`arenasUpdated`).
+  * Backend controllers `ArenaController` & `ArenaRoundController` (`/api/v1/arenas/**`) + services (`ArenaAuditService`, `ArenaServiceImpl`, `ArenaCalculatorService`, `ArenaShuffleService`, `ArenaScoringService`, `ArenaEliminationService`), with idempotent wallet charge/refund keys `ARENA_<aid8>_<atId8>` / `ARENA_REFUND_<aid8>_<atId8>`.
 
 ---
 

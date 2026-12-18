@@ -48,6 +48,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/test/**").permitAll()
                 .requestMatchers("/request-super-admin", "/request-super-admin/**", "/make-super-admin", "/make-super-admin/**", "/make-super-admin-direct", "/make-super-admin-direct/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/tournaments/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/arenas", "/api/v1/arenas/public/**", "/api/v1/arenas/*/leaderboard").permitAll()
                 .requestMatchers("/uploads/**").permitAll()
                 .requestMatchers("/ws", "/ws/**").permitAll()
                 .requestMatchers("/error", "/favicon.ico").permitAll()
