@@ -323,6 +323,7 @@ Located in `backend/src/main/java/com/esports/dto/`:
 
 ### Shared UI Components (`frontend/src/components/`)
 * **`LoadingSpinner.tsx`** (`42 lines`): Rotating `obitoloo.png` logo (`size=48`, `fullScreen`, `className`).
+* **`Pagination.tsx`** + **`utils/pagination.ts`**: Reusable client-side pagination bar & clamping slice helper (`paginateItems`), hidden when `totalItems <= pageSize` and applied across Arena & Admin/Player tables and lists.
 * **`TournamentCard.tsx`** (`262 lines`):
   * Derived flags (L19–21): `isRegistrationClosed`, `isLive` (`status` includes `'live'`), `isFinished` (`status === 'Finished'`).
   * Sections: Banner w/ map bg & status badge + Admin delete icon (L32–71) -> Title & description (L73–75) -> Prize Pool & Entry Fee cards (L78–89) -> 1st/2nd/3rd/Kill prize pills (L92–115) -> Map/Mode/Min-Level strip (L117–127) -> Match timing & registration closing time (L129–140) -> Slot progress bar (L143–160) -> Action buttons (L163–258): Finished shows `Participants` + `Results`; Active shows `Participants` + either [`TeamMembers` icon + `Get ID & PWD`] (when `isUserRegistered`) or `Register` / `Closed`.

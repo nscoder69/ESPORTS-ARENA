@@ -9,6 +9,8 @@ import { useLocation, useNavigate, Link } from 'react-router-dom';
 import TournamentCard from '../components/TournamentCard';
 import ResultsModal from '../components/ResultsModal';
 import TeamMembersModal from '../components/TeamMembersModal';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 import { getWalletBalance } from '../services/walletService';
 import { getImageUrl } from '../services/api';
 
@@ -17,6 +19,9 @@ export default function TournamentList() {
   const navigate = useNavigate();
   const [tournaments, setTournaments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [upcomingPage, setUpcomingPage] = useState(1);
+  const [livePage, setLivePage] = useState(1);
+  const [finishedPage, setFinishedPage] = useState(1);
 
   // Read mode from URL if present
   const getInitialFilter = useCallback(() => {
@@ -431,72 +436,84 @@ export default function TournamentList() {
         </div>
       ) : (
         <div className="space-y-12">
-          {upcomingTournaments.length > 0 && (
-            <div>
-              <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-primary shadow-fire-sm"></span> Upcoming Tournaments
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {upcomingTournaments.map((tournament) => (
-                  <TournamentCard
-                    key={tournament.id}
-                    tournament={tournament}
-                    isUserRegistered={registeredTournamentIds.has(tournament.id)}
-                    onRegisterClick={() => openRegisterModal(tournament)}
-                    onParticipantsClick={() => openParticipantsModal(tournament)}
-                    onResultClick={openResultsModal}
-                    onRoomCredentialsClick={handleGetRoomCredentials}
-                    onTeamMembersClick={handleOpenTeamMembers}
-                    onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
-                  />
-                ))}
+          {upcomingTournaments.length > 0 && (() => {
+            const { slice: pagedUpcoming, currentPage: upPage } = paginateItems(upcomingTournaments, upcomingPage, 9);
+            return (
+              <div>
+                <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-primary shadow-fire-sm"></span> Upcoming Tournaments
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {pagedUpcoming.map((tournament) => (
+                    <TournamentCard
+                      key={tournament.id}
+                      tournament={tournament}
+                      isUserRegistered={registeredTournamentIds.has(tournament.id)}
+                      onRegisterClick={() => openRegisterModal(tournament)}
+                      onParticipantsClick={() => openParticipantsModal(tournament)}
+                      onResultClick={openResultsModal}
+                      onRoomCredentialsClick={handleGetRoomCredentials}
+                      onTeamMembersClick={handleOpenTeamMembers}
+                      onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
+                    />
+                  ))}
+                </div>
+                <Pagination className="mt-6" currentPage={upPage} totalItems={upcomingTournaments.length} pageSize={9} onPageChange={setUpcomingPage} />
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {liveTournaments.length > 0 && (
-            <div>
-              <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-secondary shadow-red-sm animate-pulse"></span>
-                <span className="text-secondary font-extrabold">LIVE</span> Tournaments
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {liveTournaments.map((tournament) => (
-                  <TournamentCard
-                    key={tournament.id}
-                    tournament={tournament}
-                    isUserRegistered={registeredTournamentIds.has(tournament.id)}
-                    onParticipantsClick={() => openParticipantsModal(tournament)}
-                    onResultClick={openResultsModal}
-                    onRoomCredentialsClick={handleGetRoomCredentials}
-                    onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
-                  />
-                ))}
+          {liveTournaments.length > 0 && (() => {
+            const { slice: pagedLive, currentPage: lvPage } = paginateItems(liveTournaments, livePage, 9);
+            return (
+              <div>
+                <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-secondary shadow-red-sm animate-pulse"></span>
+                  <span className="text-secondary font-extrabold">LIVE</span> Tournaments
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {pagedLive.map((tournament) => (
+                    <TournamentCard
+                      key={tournament.id}
+                      tournament={tournament}
+                      isUserRegistered={registeredTournamentIds.has(tournament.id)}
+                      onParticipantsClick={() => openParticipantsModal(tournament)}
+                      onResultClick={openResultsModal}
+                      onRoomCredentialsClick={handleGetRoomCredentials}
+                      onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
+                    />
+                  ))}
+                </div>
+                <Pagination className="mt-6" currentPage={lvPage} totalItems={liveTournaments.length} pageSize={9} onPageChange={setLivePage} />
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {finishedTournaments.length > 0 && (
-            <div>
-              <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-gold" />
-                Finished Tournaments
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {finishedTournaments.map((tournament) => (
-                  <TournamentCard
-                    key={tournament.id}
-                    tournament={tournament}
-                    isUserRegistered={registeredTournamentIds.has(tournament.id)}
-                    onParticipantsClick={() => openParticipantsModal(tournament)}
-                    onResultClick={openResultsModal}
-                    onRoomCredentialsClick={handleGetRoomCredentials}
-                    onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
-                  />
-                ))}
+          {finishedTournaments.length > 0 && (() => {
+            const { slice: pagedFinished, currentPage: fnPage } = paginateItems(finishedTournaments, finishedPage, 9);
+            return (
+              <div>
+                <h3 className="text-xl font-bold font-display text-white mb-5 border-b border-borderColor pb-3 flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-gold" />
+                  Finished Tournaments
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {pagedFinished.map((tournament) => (
+                    <TournamentCard
+                      key={tournament.id}
+                      tournament={tournament}
+                      isUserRegistered={registeredTournamentIds.has(tournament.id)}
+                      onParticipantsClick={() => openParticipantsModal(tournament)}
+                      onResultClick={openResultsModal}
+                      onRoomCredentialsClick={handleGetRoomCredentials}
+                      onDeleteClick={user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN' ? handleDeleteTournament : undefined}
+                    />
+                  ))}
+                </div>
+                <Pagination className="mt-6" currentPage={fnPage} totalItems={finishedTournaments.length} pageSize={9} onPageChange={setFinishedPage} />
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 

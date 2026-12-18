@@ -2,6 +2,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
 import { createSupportTicket, getUserSupportTickets } from '../services/supportService';
 import { HelpCircle, Send, MessageSquare, Clock, CheckCircle, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 
 interface Ticket {
   id: string;
@@ -20,6 +22,7 @@ export default function Support() {
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expandedTicketId, setExpandedTicketId] = useState<string | null>(null);
+  const [ticketsPage, setTicketsPage] = useState(1);
 
   const fetchTickets = async () => {
     try {
@@ -162,8 +165,9 @@ export default function Support() {
               You haven't submitted any support requests yet.
             </div>
           ) : (
-            <div className="space-y-3 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-              {tickets.map((ticket) => {
+            <div className="space-y-4">
+              <div className="space-y-3">
+                {paginateItems(tickets, ticketsPage, 8).slice.map((ticket) => {
                 const isExpanded = expandedTicketId === ticket.id;
                 const date = new Date(ticket.createdAt).toLocaleDateString('en-US', {
                   month: 'short',
@@ -245,6 +249,13 @@ export default function Support() {
                   </div>
                 );
               })}
+              </div>
+              <Pagination
+                currentPage={paginateItems(tickets, ticketsPage, 8).currentPage}
+                totalItems={tickets.length}
+                pageSize={8}
+                onPageChange={setTicketsPage}
+              />
             </div>
           )}
         </motion.div>

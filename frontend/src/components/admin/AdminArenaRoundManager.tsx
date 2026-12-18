@@ -32,6 +32,8 @@ import {
   confirmArenaAdvancement,
   rollbackArenaRound,
 } from '../../services/arenaService';
+import Pagination from '../Pagination';
+import { paginateItems } from '../../utils/pagination';
 
 interface Props {
   arena: ArenaDto;
@@ -56,6 +58,9 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
   const [standingsRoundNo, setStandingsRoundNo] = useState<number>(1);
   const [auditLogs, setAuditLogs] = useState<ArenaAuditLogDto[]>([]);
   const [busy, setBusy] = useState(false);
+  const [matchPages, setMatchPages] = useState<Record<string, number>>({});
+  const [standingsPage, setStandingsPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
 
   // Mode Wizard state
   const [wizardMode, setWizardMode] = useState<ArenaMatchMode>(arena.matchMode || 'FULL_MAP');
@@ -723,8 +728,16 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                   </div>
 
                   {/* Matches Grid */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {round.matches.map((m) => (
+                  {(() => {
+                    const { slice: pagedMatches, currentPage: safeMPage } = paginateItems(
+                      round.matches,
+                      matchPages[round.id] || 1,
+                      8
+                    );
+                    return (
+                      <>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          {pagedMatches.map((m) => (
                       <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor rounded-xl p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -852,7 +865,16 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                         </div>
                       </div>
                     ))}
-                  </div>
+                        </div>
+                        <Pagination
+                          currentPage={safeMPage}
+                          totalItems={round.matches.length}
+                          pageSize={8}
+                          onPageChange={(next) => setMatchPages((prev) => ({ ...prev, [round.id]: next }))}
+                        />
+                      </>
+                    );
+                  })()}
                 </div>
               );
             })
@@ -906,7 +928,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                 </tr>
               </thead>
               <tbody>
-                {standings.map((s) => (
+                {paginateItems(standings, standingsPage, 15).slice.map((s) => (
                   <tr key={s.arenaTeamId} className="border-b border-borderColor/40 hover:bg-surfaceHighlight/40">
                     <td className="py-2.5 px-3 font-bold text-gold">#{s.teamRank ?? '-'}</td>
                     <td className="py-2.5 px-3 font-semibold text-white">{s.teamName}</td>
@@ -933,6 +955,12 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
               </tbody>
             </table>
           </div>
+          <Pagination
+            currentPage={paginateItems(standings, standingsPage, 15).currentPage}
+            totalItems={standings.length}
+            pageSize={15}
+            onPageChange={setStandingsPage}
+          />
         </div>
       )}
 
@@ -942,20 +970,28 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
           {auditLogs.length === 0 ? (
             <p className="text-xs text-textSecondary">No audit log entries recorded yet.</p>
           ) : (
-            auditLogs.map((log) => (
-              <div key={log.id} className="p-3 rounded-lg bg-surfaceHighlight/60 border border-borderColor/60 text-xs space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-primary">{log.action}</span>
-                  <span className="text-[11px] text-textSecondary">
-                    {log.actorEmail} • {new Date(log.createdAt).toLocaleString()}
-                  </span>
+            <>
+              {paginateItems(auditLogs, auditPage, 10).slice.map((log) => (
+                <div key={log.id} className="p-3 rounded-lg bg-surfaceHighlight/60 border border-borderColor/60 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-primary">{log.action}</span>
+                    <span className="text-[11px] text-textSecondary">
+                      {log.actorEmail} • {new Date(log.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  {log.reason && <p className="text-amber-300">Reason: {log.reason}</p>}
+                  {log.afterJson && (
+                    <p className="font-mono text-[11px] text-textSecondary break-all">{log.afterJson}</p>
+                  )}
                 </div>
-                {log.reason && <p className="text-amber-300">Reason: {log.reason}</p>}
-                {log.afterJson && (
-                  <p className="font-mono text-[11px] text-textSecondary break-all">{log.afterJson}</p>
-                )}
-              </div>
-            ))
+              ))}
+              <Pagination
+                currentPage={paginateItems(auditLogs, auditPage, 10).currentPage}
+                totalItems={auditLogs.length}
+                pageSize={10}
+                onPageChange={setAuditPage}
+              />
+            </>
           )}
         </div>
       )}

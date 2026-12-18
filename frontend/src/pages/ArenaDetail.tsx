@@ -24,6 +24,8 @@ import {
 import { getMyTeams } from '../services/teamService';
 import { getImageUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 
 export default function ArenaDetail() {
   const { id } = useParams<{ id: string }>();
@@ -42,6 +44,9 @@ export default function ArenaDetail() {
   const [busy, setBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'overview' | 'my-match' | 'standings' | 'brackets'>('overview');
+  const [rosterPage, setRosterPage] = useState(1);
+  const [standingsPage, setStandingsPage] = useState(1);
+  const [bracketMatchPages, setBracketMatchPages] = useState<Record<string, number>>({});
 
   // Registration form controls
   const [regModeTab, setRegModeTab] = useState<'existing' | 'create' | 'invite'>('existing');
@@ -439,59 +444,65 @@ export default function ArenaDetail() {
             </h3>
             {teams.length === 0 ? (
               <p className="text-xs text-textSecondary">No teams registered yet. Be the first!</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-borderColor text-textSecondary uppercase text-[11px]">
-                      <th className="py-2.5 px-3 w-14">S.No</th>
-                      <th className="py-2.5 px-3">Team Name</th>
-                      <th className="py-2.5 px-3">Leader</th>
-                      <th className="py-2.5 px-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {teams.map((t, index) => {
-                      const leaderName =
-                        t.captainName ||
-                        t.members.find((m) => m.memberRole?.toLowerCase() === 'captain')?.gameName ||
-                        t.members[0]?.gameName ||
-                        '-';
-                      const otherMembers = t.members.filter(
-                        (m) => m.userId !== t.captainId && m.memberRole?.toLowerCase() !== 'captain'
-                      );
-                      return (
-                        <tr key={t.id} className="border-b border-borderColor/40 hover:bg-surfaceHighlight/40 transition-colors">
-                          <td className="py-3 px-3 font-mono font-bold text-primary">{index + 1}</td>
-                          <td className="py-3 px-3">
-                            <div className="font-bold text-white">{t.teamName}</div>
-                            {otherMembers.length > 0 && (
-                              <div className="text-[11px] text-textSecondary mt-0.5">
-                                {otherMembers.map((m) => m.gameName).join(', ')}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 font-semibold text-gold">{leaderName}</td>
-                          <td className="py-3 px-3 text-right">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                t.status === 'ELIMINATED'
-                                  ? 'bg-secondary/20 text-secondary'
-                                  : t.status === 'CHAMPION'
-                                  ? 'bg-gold/20 text-gold'
-                                  : 'bg-emerald-500/20 text-emerald-400'
-                              }`}
-                            >
-                              {t.status}
-                            </span>
-                          </td>
+            ) : (() => {
+              const { slice: pagedTeams, currentPage, startIndex } = paginateItems(teams, rosterPage, 15);
+              return (
+                <div className="space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-borderColor text-textSecondary uppercase text-[11px]">
+                          <th className="py-2.5 px-3 w-14">S.No</th>
+                          <th className="py-2.5 px-3">Team Name</th>
+                          <th className="py-2.5 px-3">Leader</th>
+                          <th className="py-2.5 px-3 text-right">Status</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                      </thead>
+                      <tbody>
+                        {pagedTeams.map((t, index) => {
+                          const leaderName =
+                            t.captainName ||
+                            t.members.find((m) => m.memberRole?.toLowerCase() === 'captain')?.gameName ||
+                            t.members[0]?.gameName ||
+                            '-';
+                          const otherMembers = t.members.filter(
+                            (m) => m.userId !== t.captainId && m.memberRole?.toLowerCase() !== 'captain'
+                          );
+                          return (
+                            <tr key={t.id} className="border-b border-borderColor/40 hover:bg-surfaceHighlight/40 transition-colors">
+                              <td className="py-3 px-3 font-mono font-bold text-primary">{startIndex + index + 1}</td>
+                              <td className="py-3 px-3">
+                                <div className="font-bold text-white">{t.teamName}</div>
+                                {otherMembers.length > 0 && (
+                                  <div className="text-[11px] text-textSecondary mt-0.5">
+                                    {otherMembers.map((m) => m.gameName).join(', ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 font-semibold text-gold">{leaderName}</td>
+                              <td className="py-3 px-3 text-right">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    t.status === 'ELIMINATED'
+                                      ? 'bg-secondary/20 text-secondary'
+                                      : t.status === 'CHAMPION'
+                                      ? 'bg-gold/20 text-gold'
+                                      : 'bg-emerald-500/20 text-emerald-400'
+                                  }`}
+                                >
+                                  {t.status}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination currentPage={currentPage} totalItems={teams.length} pageSize={15} onPageChange={setRosterPage} />
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -624,7 +635,7 @@ export default function ArenaDetail() {
                 </tr>
               </thead>
               <tbody>
-                {standings.map((s) => (
+                {paginateItems(standings, standingsPage, 15).slice.map((s) => (
                   <tr key={s.arenaTeamId} className="border-b border-borderColor/40">
                     <td className="py-2.5 px-3 font-extrabold text-gold">#{s.teamRank ?? '-'}</td>
                     <td className="py-2.5 px-3 font-bold text-white">{s.teamName}</td>
@@ -650,6 +661,12 @@ export default function ArenaDetail() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            currentPage={paginateItems(standings, standingsPage, 15).currentPage}
+            totalItems={standings.length}
+            pageSize={15}
+            onPageChange={setStandingsPage}
+          />
         </div>
       )}
 
@@ -660,41 +677,51 @@ export default function ArenaDetail() {
               Brackets and lobbies will appear once Admin closes registration and generates Round 1.
             </div>
           ) : (
-            rounds.map((r) => (
-              <div key={r.id} className="glass-panel p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-borderColor pb-2">
-                  <div className="flex items-center gap-2">
-                    <Swords size={15} className="text-primary" />
-                    <strong className="text-white text-sm">Round {r.roundNo}</strong>
-                    {r.finalLobby && <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-gold/20 text-gold">GRAND FINAL LOBBY</span>}
-                  </div>
-                  <span className="text-xs text-textSecondary">{r.status}</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  {r.matches.map((m) => (
-                    <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
-                        <span className="text-[10px] text-textSecondary">{m.status}</span>
-                      </div>
-                      <div className="space-y-1">
-                        {m.participants.map((p) => (
-                          <div key={p.arenaTeamId} className="flex items-center justify-between">
-                            <span className={m.winnerId === p.arenaTeamId ? 'text-gold font-bold' : 'text-textSecondary'}>
-                              #{p.slotNo} {p.teamName} {m.winnerId === p.arenaTeamId ? '★' : ''}
-                            </span>
-                            {(() => {
-                              const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
-                              return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
-                            })()}
-                          </div>
-                        ))}
-                      </div>
+            rounds.map((r) => {
+              const mPage = bracketMatchPages[r.id] || 1;
+              const { slice: pagedMatches, currentPage: safeMPage } = paginateItems(r.matches, mPage, 10);
+              return (
+                <div key={r.id} className="glass-panel p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-borderColor pb-2">
+                    <div className="flex items-center gap-2">
+                      <Swords size={15} className="text-primary" />
+                      <strong className="text-white text-sm">Round {r.roundNo}</strong>
+                      {r.finalLobby && <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-gold/20 text-gold">GRAND FINAL LOBBY</span>}
                     </div>
-                  ))}
+                    <span className="text-xs text-textSecondary">{r.status}</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    {pagedMatches.map((m) => (
+                      <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
+                          <span className="text-[10px] text-textSecondary">{m.status}</span>
+                        </div>
+                        <div className="space-y-1">
+                          {m.participants.map((p) => (
+                            <div key={p.arenaTeamId} className="flex items-center justify-between">
+                              <span className={m.winnerId === p.arenaTeamId ? 'text-gold font-bold' : 'text-textSecondary'}>
+                                #{p.slotNo} {p.teamName} {m.winnerId === p.arenaTeamId ? '★' : ''}
+                              </span>
+                              {(() => {
+                                const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
+                                return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
+                              })()}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <Pagination
+                    currentPage={safeMPage}
+                    totalItems={r.matches.length}
+                    pageSize={10}
+                    onPageChange={(next) => setBracketMatchPages((prev) => ({ ...prev, [r.id]: next }))}
+                  />
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

@@ -6,10 +6,13 @@ import type { Wallet, Transaction, PaymentSettings } from '../services/walletSer
 import { getImageUrl } from '../services/api';
 import qrImage from '../assets/QR.jpeg';
 import LoadingSpinner from '../components/LoadingSpinner';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 
 export default function WalletDashboard() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [txPage, setTxPage] = useState(1);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>({ upiId: 'ultimatebackup112-1@okaxis', upiQrUrl: '' });
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -287,7 +290,7 @@ export default function WalletDashboard() {
               <p>No transactions found.</p>
             </div>
           ) : (
-            transactions.map((tx) => (
+            paginateItems(transactions, txPage, 10).slice.map((tx) => (
               <div key={tx.id} className="p-4 sm:p-6 hover:bg-elevated/40 transition-colors flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
@@ -326,6 +329,16 @@ export default function WalletDashboard() {
             ))
           )}
         </div>
+        {transactions.length > 10 && (
+          <div className="px-6 pb-5">
+            <Pagination
+              currentPage={paginateItems(transactions, txPage, 10).currentPage}
+              totalItems={transactions.length}
+              pageSize={10}
+              onPageChange={setTxPage}
+            />
+          </div>
+        )}
       </motion.div>
 
       {/* Deposit Modal */}

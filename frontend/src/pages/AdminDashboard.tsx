@@ -13,6 +13,8 @@ import qrImageDefault from '../assets/QR.jpeg';
 import API, { getImageUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import AdminArenasTab from '../components/admin/AdminArenasTab';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 
 type AdminTab = 'tournaments' | 'arenas' | 'users' | 'support' | 'deposits' | 'withdrawals' | 'game-verifications' | 'payment-settings' | 'access-control';
 const VALID_ADMIN_TABS: readonly AdminTab[] = ['tournaments', 'arenas', 'users', 'support', 'deposits', 'withdrawals', 'game-verifications', 'payment-settings', 'access-control'];
@@ -164,6 +166,13 @@ const AdminDashboard = () => {
   const [usersError, setUsersError] = useState('');
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [regSearchQuery, setRegSearchQuery] = useState('');
+  const [adminTournListPage, setAdminTournListPage] = useState(1);
+  const [adminRegPage, setAdminRegPage] = useState(1);
+  const [usersPage, setUsersPage] = useState(1);
+  const [supportPage, setSupportPage] = useState(1);
+  const [depositsPage, setDepositsPage] = useState(1);
+  const [withdrawalsPage, setWithdrawalsPage] = useState(1);
+  const [gameVerifPage, setGameVerifPage] = useState(1);
   const [isPromoteUserModalOpen, setIsPromoteUserModalOpen] = useState(false);
   const [promoteSearchQuery, setPromoteSearchQuery] = useState('');
 
@@ -1158,28 +1167,36 @@ const AdminDashboard = () => {
               <input type="text" placeholder="Search tournaments..." className="input-field pl-10 py-2 text-sm" />
             </div>
 
-            <div className="flex-grow overflow-y-auto space-y-3 pr-2 custom-scrollbar max-h-[500px]">
+            <div className="space-y-3">
               {loading ? (
                 <LoadingSpinner size={32} text="Loading tournaments..." />
               ) : displayedTournaments.length === 0 ? (
                 <p className="text-textSecondary text-sm text-center py-4">No tournaments found.</p>
-              ) : (
-                displayedTournaments.map(t => (
-                  <button
-                    key={t.id}
-                    onClick={() => handleSelectTournament(t)}
-                    className={`w-full text-left p-4 rounded-xl border transition-all ${selectedTournament?.id === t.id ? 'bg-primary/10 border-primary text-white' : 'bg-elevated/30 border-borderColor/60 hover:border-borderColor text-textSecondary hover:text-white'}`}
-                  >
-                    <div className="font-bold font-display mb-1 truncate">{t.name}</div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1"><Users size={12} /> {t.gameMode}</span>
-                      <span className={t.status === 'Upcoming' ? 'text-emerald-400' : t.status === 'Finished' ? 'text-blue-400' : t.status === 'Cancelled' ? 'text-secondary' : 'text-primary'}>
-                        {t.status}
-                      </span>
+              ) : (() => {
+                const { slice: pagedTourns, currentPage } = paginateItems(displayedTournaments, adminTournListPage, 8);
+                return (
+                  <>
+                    <div className="space-y-3">
+                      {pagedTourns.map(t => (
+                        <button
+                          key={t.id}
+                          onClick={() => handleSelectTournament(t)}
+                          className={`w-full text-left p-4 rounded-xl border transition-all ${selectedTournament?.id === t.id ? 'bg-primary/10 border-primary text-white' : 'bg-elevated/30 border-borderColor/60 hover:border-borderColor text-textSecondary hover:text-white'}`}
+                        >
+                          <div className="font-bold font-display mb-1 truncate">{t.name}</div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="flex items-center gap-1"><Users size={12} /> {t.gameMode}</span>
+                            <span className={t.status === 'Upcoming' ? 'text-emerald-400' : t.status === 'Finished' ? 'text-blue-400' : t.status === 'Cancelled' ? 'text-secondary' : 'text-primary'}>
+                              {t.status}
+                            </span>
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                  </button>
-                ))
-              )}
+                    <Pagination currentPage={currentPage} totalItems={displayedTournaments.length} pageSize={8} onPageChange={setAdminTournListPage} />
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -1318,108 +1335,113 @@ const AdminDashboard = () => {
                   <div className="text-center py-12 bg-elevated/20 rounded-xl border border-borderColor/60">
                     <p className="text-textSecondary">No teams have registered for this tournament yet.</p>
                   </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
-                          <th className="py-3 px-4">Team</th>
-                          <th className="py-3 px-4">Captain / Player</th>
-                          <th className="py-3 px-4">Registered Date</th>
-                          <th className="py-3 px-4 text-center">Rank</th>
-                          <th className="py-3 px-4 text-center">Kills</th>
-                          <th className="py-3 px-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {registrations
-                          .filter((reg) => {
-                            if (!regSearchQuery.trim()) return true;
-                            const q = regSearchQuery.toLowerCase().trim();
-                            const teamMatch = reg.teamName && reg.teamName.toLowerCase().includes(q);
-                            const captainNameMatch = reg.captainGameName && reg.captainGameName.toLowerCase().includes(q);
-                            const captainUidMatch = reg.captainFreeFireUid && reg.captainFreeFireUid.toLowerCase().includes(q);
-                            const memberMatch = reg.members && reg.members.some((m: any) =>
-                              (m.gameName && m.gameName.toLowerCase().includes(q)) ||
-                              (m.freeFireUid && m.freeFireUid.toLowerCase().includes(q))
-                            );
-                            return teamMatch || captainNameMatch || captainUidMatch || memberMatch;
-                          })
-                          .map((reg) => (
-                          <tr key={reg.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors">
-                            <td className="py-4 px-4">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded bg-elevated border border-borderColor overflow-hidden flex-shrink-0">
-                                  {reg.teamLogoUrl ? (
-                                    <img src={getImageUrl(reg.teamLogoUrl)} alt="logo" className="w-full h-full object-cover" />
-                                  ) : (
-                                    <Users size={16} className="text-textSecondary m-auto mt-2" />
-                                  )}
-                                </div>
-                                <span className="font-bold text-white">{reg.teamName}</span>
-                              </div>
-                            </td>
-                            <td className="py-4 px-4">
-                              <div className="flex flex-col">
-                                <span className="text-sm font-bold text-white">{reg.captainGameName || 'Unnamed Player'}</span>
-                                <div className="flex items-center gap-1.5 mt-0.5">
-                                  <span className="text-xs text-primary font-semibold font-mono">UID: {reg.captainFreeFireUid || 'N/A'}</span>
-                                  {reg.captainFreeFireUid && (
+                ) : (() => {
+                  const filteredRegs = registrations.filter((reg) => {
+                    if (!regSearchQuery.trim()) return true;
+                    const q = regSearchQuery.toLowerCase().trim();
+                    const teamMatch = reg.teamName && reg.teamName.toLowerCase().includes(q);
+                    const captainNameMatch = reg.captainGameName && reg.captainGameName.toLowerCase().includes(q);
+                    const captainUidMatch = reg.captainFreeFireUid && reg.captainFreeFireUid.toLowerCase().includes(q);
+                    const memberMatch = reg.members && reg.members.some((m: any) =>
+                      (m.gameName && m.gameName.toLowerCase().includes(q)) ||
+                      (m.freeFireUid && m.freeFireUid.toLowerCase().includes(q))
+                    );
+                    return teamMatch || captainNameMatch || captainUidMatch || memberMatch;
+                  });
+                  const { slice: pagedRegs, currentPage } = paginateItems(filteredRegs, adminRegPage, 12);
+                  return (
+                    <div className="space-y-3">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
+                              <th className="py-3 px-4">Team</th>
+                              <th className="py-3 px-4">Captain / Player</th>
+                              <th className="py-3 px-4">Registered Date</th>
+                              <th className="py-3 px-4 text-center">Rank</th>
+                              <th className="py-3 px-4 text-center">Kills</th>
+                              <th className="py-3 px-4 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pagedRegs.map((reg) => (
+                              <tr key={reg.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors">
+                                <td className="py-4 px-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-8 h-8 rounded bg-elevated border border-borderColor overflow-hidden flex-shrink-0">
+                                      {reg.teamLogoUrl ? (
+                                        <img src={getImageUrl(reg.teamLogoUrl)} alt="logo" className="w-full h-full object-cover" />
+                                      ) : (
+                                        <Users size={16} className="text-textSecondary m-auto mt-2" />
+                                      )}
+                                    </div>
+                                    <span className="font-bold text-white">{reg.teamName}</span>
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4">
+                                  <div className="flex flex-col">
+                                    <span className="text-sm font-bold text-white">{reg.captainGameName || 'Unnamed Player'}</span>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                      <span className="text-xs text-primary font-semibold font-mono">UID: {reg.captainFreeFireUid || 'N/A'}</span>
+                                      {reg.captainFreeFireUid && (
+                                        <button
+                                          onClick={() => {
+                                            navigator.clipboard.writeText(reg.captainFreeFireUid);
+                                            setCopiedUid(reg.id);
+                                            setTimeout(() => setCopiedUid(null), 2000);
+                                          }}
+                                          className="p-1 text-primary hover:text-white rounded hover:bg-primary/20 transition-all cursor-pointer"
+                                          title="Copy Free Fire UID"
+                                        >
+                                          {copiedUid === reg.id ? <CheckCircle size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4 text-sm text-textSecondary">
+                                  {new Date(reg.registeredAt).toLocaleDateString()}
+                                </td>
+                                <td className="py-4 px-4 text-center font-bold">
+                                  {reg.placement ? (
+                                    <span className={`px-2.5 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${reg.placement === 1 ? 'bg-[#FFD700]/10 text-[#FFD700] border border-[#FFD700]/30' :
+                                        reg.placement === 2 ? 'bg-[#C0C0C0]/10 text-[#C0C0C0] border border-[#C0C0C0]/30' :
+                                          'bg-[#CD7F32]/10 text-[#CD7F32] border border-[#CD7F32]/30'
+                                      }`}>
+                                      Rank {reg.placement}
+                                    </span>
+                                  ) : '-'}
+                                </td>
+                                <td className="py-4 px-4 text-center text-sm text-white">
+                                  {reg.kills !== null && reg.kills !== undefined ? reg.kills : 0}
+                                </td>
+                                <td className="py-4 px-4 text-right">
+                                  <div className="flex items-center justify-end gap-2">
                                     <button
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(reg.captainFreeFireUid);
-                                        setCopiedUid(reg.id);
-                                        setTimeout(() => setCopiedUid(null), 2000);
-                                      }}
-                                      className="p-1 text-primary hover:text-white rounded hover:bg-primary/20 transition-all cursor-pointer"
-                                      title="Copy Free Fire UID"
+                                      onClick={() => handleViewMembers(reg)}
+                                      className="p-1.5 rounded bg-card border border-borderColor/60 text-textSecondary hover:text-white hover:border-borderColor transition-all"
+                                      title="View Members"
                                     >
-                                      {copiedUid === reg.id ? <CheckCircle size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                      <Users size={14} />
                                     </button>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-4 px-4 text-sm text-textSecondary">
-                              {new Date(reg.registeredAt).toLocaleDateString()}
-                            </td>
-                            <td className="py-4 px-4 text-center font-bold">
-                              {reg.placement ? (
-                                <span className={`px-2.5 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider ${reg.placement === 1 ? 'bg-[#FFD700]/10 text-[#FFD700] border border-[#FFD700]/30' :
-                                    reg.placement === 2 ? 'bg-[#C0C0C0]/10 text-[#C0C0C0] border border-[#C0C0C0]/30' :
-                                      'bg-[#CD7F32]/10 text-[#CD7F32] border border-[#CD7F32]/30'
-                                  }`}>
-                                  Rank {reg.placement}
-                                </span>
-                              ) : '-'}
-                            </td>
-                            <td className="py-4 px-4 text-center text-sm text-white">
-                              {reg.kills !== null && reg.kills !== undefined ? reg.kills : 0}
-                            </td>
-                            <td className="py-4 px-4 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => handleViewMembers(reg)}
-                                  className="p-1.5 rounded bg-card border border-borderColor/60 text-textSecondary hover:text-white hover:border-borderColor transition-all"
-                                  title="View Members"
-                                >
-                                  <Users size={14} />
-                                </button>
-                                <button
-                                  onClick={() => handleRemoveTeam(reg.teamId, reg.teamName)}
-                                  className="p-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all"
-                                  title="Remove Team"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                                    <button
+                                      onClick={() => handleRemoveTeam(reg.teamId, reg.teamName)}
+                                      className="p-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all"
+                                      title="Remove Team"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <Pagination currentPage={currentPage} totalItems={filteredRegs.length} pageSize={12} onPageChange={setAdminRegPage} />
+                    </div>
+                  );
+                })()}
               </motion.div>
             )}
           </div>
@@ -1504,152 +1526,157 @@ const AdminDashboard = () => {
               <div className="text-center py-12 bg-elevated/20 rounded-xl border border-borderColor/60">
                 <p className="text-textSecondary text-sm">No users registered on the platform yet.</p>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
-                      <th className="py-3 px-4">Avatar</th>
-                      <th className="py-3 px-4">Email</th>
-                      <th className="py-3 px-4">Role</th>
-                      <th className="py-3 px-4">In-Game Name</th>
-                      <th className="py-3 px-4">Free Fire UID</th>
-                      <th className="py-3 px-4">Activity Status</th>
-                      <th className="py-3 px-4">Member Since</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {usersList
-                      .filter(u => {
-                        const q = userSearchQuery.toLowerCase();
-                        return (
-                          (u.email || '').toLowerCase().includes(q) ||
-                          (u.gameName || '').toLowerCase().includes(q) ||
-                          (u.role || '').toLowerCase().includes(q)
-                        );
-                      })
-                      .map((u) => {
-                        const isOnline = u.lastActiveAt && (Date.now() - new Date(u.lastActiveAt).getTime()) < 5 * 60 * 1000;
-                        const lastActiveStr = u.lastActiveAt
-                          ? new Date(u.lastActiveAt).toLocaleString()
-                          : 'Never';
+            ) : (() => {
+              const filteredUsers = usersList.filter(u => {
+                const q = userSearchQuery.toLowerCase();
+                return (
+                  (u.email || '').toLowerCase().includes(q) ||
+                  (u.gameName || '').toLowerCase().includes(q) ||
+                  (u.role || '').toLowerCase().includes(q)
+                );
+              });
+              const { slice: pagedUsers, currentPage } = paginateItems(filteredUsers, usersPage, 12);
+              return (
+                <div className="space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
+                          <th className="py-3 px-4">Avatar</th>
+                          <th className="py-3 px-4">Email</th>
+                          <th className="py-3 px-4">Role</th>
+                          <th className="py-3 px-4">In-Game Name</th>
+                          <th className="py-3 px-4">Free Fire UID</th>
+                          <th className="py-3 px-4">Activity Status</th>
+                          <th className="py-3 px-4">Member Since</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedUsers.map((u) => {
+                          const isOnline = u.lastActiveAt && (Date.now() - new Date(u.lastActiveAt).getTime()) < 5 * 60 * 1000;
+                          const lastActiveStr = u.lastActiveAt
+                            ? new Date(u.lastActiveAt).toLocaleString()
+                            : 'Never';
 
-                        const roleBadgeClass = u.role === 'ROLE_SUPER_ADMIN'
-                          ? 'bg-gold/15 text-gold border-gold/40 font-bold'
-                          : u.role === 'ROLE_ADMIN'
-                          ? 'bg-secondary/15 text-secondary border-secondary/30'
-                          : 'bg-primary/10 text-primary border-primary/20';
+                          const roleBadgeClass = u.role === 'ROLE_SUPER_ADMIN'
+                            ? 'bg-gold/15 text-gold border-gold/40 font-bold'
+                            : u.role === 'ROLE_ADMIN'
+                            ? 'bg-secondary/15 text-secondary border-secondary/30'
+                            : 'bg-primary/10 text-primary border-primary/20';
 
-                        const roleLabel = u.role === 'ROLE_SUPER_ADMIN'
-                          ? '👑 Super Admin'
-                          : u.role === 'ROLE_ADMIN'
-                          ? 'Sub-Admin'
-                          : 'Player';
+                          const roleLabel = u.role === 'ROLE_SUPER_ADMIN'
+                            ? '👑 Super Admin'
+                            : u.role === 'ROLE_ADMIN'
+                            ? 'Sub-Admin'
+                            : 'Player';
 
-                        return (
-                          <tr key={u.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
-                            <td className="py-4 px-4">
-                              <div className="w-10 h-10 rounded-full overflow-hidden border border-borderColor bg-elevated/20 flex items-center justify-center">
-                                {u.avatarUrl ? (
-                                  <img src={getImageUrl(u.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-                                ) : (
-                                  <Users size={16} className="text-textSecondary" />
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-4 px-4 font-medium text-white">
-                              <button
-                                onClick={() => handleViewUserProfile(u)}
-                                className="hover:text-primary transition-colors focus:outline-none text-left cursor-pointer font-medium"
-                              >
-                                {u.email}
-                              </button>
-                            </td>
-                            <td className="py-4 px-4">
-                              <span className={`text-xs font-bold px-2.5 py-1 rounded border uppercase tracking-wider ${roleBadgeClass}`}>
-                                {roleLabel}
-                              </span>
-                            </td>
-                            <td className="py-4 px-4 text-textSecondary">
-                              {u.gameName ? (
+                          return (
+                            <tr key={u.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
+                              <td className="py-4 px-4">
+                                <div className="w-10 h-10 rounded-full overflow-hidden border border-borderColor bg-elevated/20 flex items-center justify-center">
+                                  {u.avatarUrl ? (
+                                    <img src={getImageUrl(u.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+                                  ) : (
+                                    <Users size={16} className="text-textSecondary" />
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-4 px-4 font-medium text-white">
                                 <button
                                   onClick={() => handleViewUserProfile(u)}
-                                  className="hover:text-primary transition-colors focus:outline-none text-left cursor-pointer"
+                                  className="hover:text-primary transition-colors focus:outline-none text-left cursor-pointer font-medium"
                                 >
-                                  {u.gameName}
+                                  {u.email}
                                 </button>
-                              ) : (
-                                <span className="italic text-textSecondary/40">Not Set</span>
-                              )}
-                            </td>
-                            <td className="py-4 px-4 text-textSecondary">{u.freeFireUid || <span className="italic text-textSecondary/40">Not Set</span>}</td>
-                            <td className="py-4 px-4">
-                              <div className="flex items-center gap-2">
-                                <span className={`w-2.5 h-2.5 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-textSecondary/30'}`}></span>
-                                <span className={isOnline ? 'text-emerald-400 font-semibold' : 'text-textSecondary text-xs'}>
-                                  {isOnline ? 'Online' : `Offline (Last active: ${lastActiveStr})`}
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className={`text-xs font-bold px-2.5 py-1 rounded border uppercase tracking-wider ${roleBadgeClass}`}>
+                                  {roleLabel}
                                 </span>
-                              </div>
-                            </td>
-                            <td className="py-4 px-4 text-textSecondary text-xs">
-                              {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A'}
-                            </td>
-                            <td className="py-4 px-4 text-right">
-                              <div className="flex justify-end gap-2">
-                                <button
-                                  onClick={() => handleViewUserProfile(u)}
-                                  className="p-1.5 rounded bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-all cursor-pointer"
-                                  title="View User Details"
-                                >
-                                  <UserIcon size={14} />
-                                </button>
-                                {isSuperAdmin && (
+                              </td>
+                              <td className="py-4 px-4 text-textSecondary">
+                                {u.gameName ? (
                                   <button
-                                    onClick={() => handleOpenEditAdminModal(u)}
-                                    className="p-1.5 rounded bg-indigo-500/10 border border-indigo-500/20 text-primary hover:bg-indigo-500/20 transition-all cursor-pointer"
-                                    title="Configure Sub-Admin Access & Permissions"
+                                    onClick={() => handleViewUserProfile(u)}
+                                    className="hover:text-primary transition-colors focus:outline-none text-left cursor-pointer"
                                   >
-                                    <Shield size={14} />
+                                    {u.gameName}
                                   </button>
+                                ) : (
+                                  <span className="italic text-textSecondary/40">Not Set</span>
                                 )}
-                                {u.role !== 'ROLE_ADMIN' && (u.role !== 'ROLE_SUPER_ADMIN' || isSuperAdmin) && (
-                                  <>
-                                    {u.isBlocked ? (
-                                      <button
-                                        onClick={() => handleUnblockUser(u.id)}
-                                        className="p-1.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 transition-all cursor-pointer"
-                                        title="Unblock User"
-                                      >
-                                        <CheckCircle size={14} />
-                                      </button>
-                                    ) : (
-                                      <button
-                                        onClick={() => handleBlockUser(u.id)}
-                                        className="p-1.5 rounded bg-gold/15 border border-gold/30 text-gold hover:bg-gold/20 transition-all cursor-pointer"
-                                        title="Block User"
-                                      >
-                                        <UserX size={14} />
-                                      </button>
-                                    )}
+                              </td>
+                              <td className="py-4 px-4 text-textSecondary">{u.freeFireUid || <span className="italic text-textSecondary/40">Not Set</span>}</td>
+                              <td className="py-4 px-4">
+                                <div className="flex items-center gap-2">
+                                  <span className={`w-2.5 h-2.5 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-textSecondary/30'}`}></span>
+                                  <span className={isOnline ? 'text-emerald-400 font-semibold' : 'text-textSecondary text-xs'}>
+                                    {isOnline ? 'Online' : `Offline (Last active: ${lastActiveStr})`}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-4 px-4 text-textSecondary text-xs">
+                                {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A'}
+                              </td>
+                              <td className="py-4 px-4 text-right">
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    onClick={() => handleViewUserProfile(u)}
+                                    className="p-1.5 rounded bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-all cursor-pointer"
+                                    title="View User Details"
+                                  >
+                                    <UserIcon size={14} />
+                                  </button>
+                                  {isSuperAdmin && (
                                     <button
-                                      onClick={() => handleDeleteUser(u.id)}
-                                      className="p-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all cursor-pointer"
-                                      title="Delete User"
+                                      onClick={() => handleOpenEditAdminModal(u)}
+                                      className="p-1.5 rounded bg-indigo-500/10 border border-indigo-500/20 text-primary hover:bg-indigo-500/20 transition-all cursor-pointer"
+                                      title="Configure Sub-Admin Access & Permissions"
                                     >
-                                      <Trash2 size={14} />
+                                      <Shield size={14} />
                                     </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                                  )}
+                                  {u.role !== 'ROLE_ADMIN' && (u.role !== 'ROLE_SUPER_ADMIN' || isSuperAdmin) && (
+                                    <>
+                                      {u.isBlocked ? (
+                                        <button
+                                          onClick={() => handleUnblockUser(u.id)}
+                                          className="p-1.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 transition-all cursor-pointer"
+                                          title="Unblock User"
+                                        >
+                                          <CheckCircle size={14} />
+                                        </button>
+                                      ) : (
+                                        <button
+                                          onClick={() => handleBlockUser(u.id)}
+                                          className="p-1.5 rounded bg-gold/15 border border-gold/30 text-gold hover:bg-gold/20 transition-all cursor-pointer"
+                                          title="Block User"
+                                        >
+                                          <UserX size={14} />
+                                        </button>
+                                      )}
+                                      <button
+                                        onClick={() => handleDeleteUser(u.id)}
+                                        className="p-1.5 rounded bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all cursor-pointer"
+                                        title="Delete User"
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination currentPage={currentPage} totalItems={filteredUsers.length} pageSize={12} onPageChange={setUsersPage} />
+                </div>
+              );
+            })()}
           </div>
         </div>
       ) : adminView === 'support' ? (
@@ -1733,65 +1760,70 @@ const AdminDashboard = () => {
               <div className="text-center py-12 bg-elevated/20 rounded-xl border border-borderColor/60">
                 <p className="text-textSecondary text-sm">No support tickets found.</p>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
-                      <th className="py-3 px-4">User Email</th>
-                      <th className="py-3 px-4">Subject</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">Submitted Date</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {supportTickets
-                      .filter(t => {
-                        if (supportFilter === 'pending') return t.status === 'Pending';
-                        if (supportFilter === 'resolved') return t.status === 'Resolved';
-                        return true;
-                      })
-                      .map((t) => {
-                        const date = new Date(t.createdAt).toLocaleString();
-                        return (
-                          <tr key={t.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
-                            <td className="py-4 px-4 font-medium text-white">{t.user?.email || 'Unknown User'}</td>
-                            <td className="py-4 px-4 text-textSecondary">{t.subject}</td>
-                            <td className="py-4 px-4">
-                              <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded inline-flex items-center gap-1.5 ${t.status === 'Resolved'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                  : 'bg-secondary/15 text-secondary border border-secondary/30'
-                                }`}>
-                                {t.status === 'Pending' && (
-                                  <span className="relative flex h-1.5 w-1.5">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-secondary"></span>
-                                  </span>
-                                )}
-                                {t.status}
-                              </span>
-                            </td>
-                            <td className="py-4 px-4 text-textSecondary text-xs">{date}</td>
-                            <td className="py-4 px-4 text-right">
-                              <button
-                                onClick={() => {
-                                  setSelectedTicket(t);
-                                  setReplyText(t.reply || '');
-                                  setIsReplyModalOpen(true);
-                                }}
-                                className="px-3 py-1.5 rounded text-xs font-semibold bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary transition-colors cursor-pointer"
-                              >
-                                {t.status === 'Resolved' ? 'View Details' : 'Reply & Resolve'}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            ) : (() => {
+              const filteredTickets = supportTickets.filter(t => {
+                if (supportFilter === 'pending') return t.status === 'Pending';
+                if (supportFilter === 'resolved') return t.status === 'Resolved';
+                return true;
+              });
+              const { slice: pagedTickets, currentPage } = paginateItems(filteredTickets, supportPage, 12);
+              return (
+                <div className="space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-borderColor text-textSecondary text-xs uppercase tracking-wider">
+                          <th className="py-3 px-4">User Email</th>
+                          <th className="py-3 px-4">Subject</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4">Submitted Date</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedTickets.map((t) => {
+                          const date = new Date(t.createdAt).toLocaleString();
+                          return (
+                            <tr key={t.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
+                              <td className="py-4 px-4 font-medium text-white">{t.user?.email || 'Unknown User'}</td>
+                              <td className="py-4 px-4 text-textSecondary">{t.subject}</td>
+                              <td className="py-4 px-4">
+                                <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded inline-flex items-center gap-1.5 ${t.status === 'Resolved'
+                                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                    : 'bg-secondary/15 text-secondary border border-secondary/30'
+                                  }`}>
+                                  {t.status === 'Pending' && (
+                                    <span className="relative flex h-1.5 w-1.5">
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-secondary"></span>
+                                    </span>
+                                  )}
+                                  {t.status}
+                                </span>
+                              </td>
+                              <td className="py-4 px-4 text-textSecondary text-xs">{date}</td>
+                              <td className="py-4 px-4 text-right">
+                                <button
+                                  onClick={() => {
+                                    setSelectedTicket(t);
+                                    setReplyText(t.reply || '');
+                                    setIsReplyModalOpen(true);
+                                  }}
+                                  className="px-3 py-1.5 rounded text-xs font-semibold bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary transition-colors cursor-pointer"
+                                >
+                                  {t.status === 'Resolved' ? 'View Details' : 'Reply & Resolve'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination currentPage={currentPage} totalItems={filteredTickets.length} pageSize={12} onPageChange={setSupportPage} />
+                </div>
+              );
+            })()}
           </div>
         </div>
       ) : adminView === 'deposits' ? (
@@ -1848,7 +1880,7 @@ const AdminDashboard = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {pendingDeposits.map((deposit) => {
+                    {paginateItems(pendingDeposits, depositsPage, 12).slice.map((deposit) => {
                       const date = new Date(deposit.createdAt).toLocaleString();
                       return (
                         <tr key={deposit.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
@@ -1906,6 +1938,16 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
+              {pendingDeposits.length > 12 && (
+                <div className="px-4 pb-4">
+                  <Pagination
+                    currentPage={paginateItems(pendingDeposits, depositsPage, 12).currentPage}
+                    totalItems={pendingDeposits.length}
+                    pageSize={12}
+                    onPageChange={setDepositsPage}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1963,7 +2005,7 @@ const AdminDashboard = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {pendingWithdrawals.map((withdrawal) => {
+                    {paginateItems(pendingWithdrawals, withdrawalsPage, 12).slice.map((withdrawal) => {
                       const date = new Date(withdrawal.createdAt).toLocaleString();
                       return (
                         <tr key={withdrawal.id} className="border-b border-borderColor/60 hover:bg-white/5 transition-colors text-sm">
@@ -2114,6 +2156,16 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
+              {pendingWithdrawals.length > 12 && (
+                <div className="px-4 pb-4">
+                  <Pagination
+                    currentPage={paginateItems(pendingWithdrawals, withdrawalsPage, 12).currentPage}
+                    totalItems={pendingWithdrawals.length}
+                    pageSize={12}
+                    onPageChange={setWithdrawalsPage}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2156,79 +2208,85 @@ const AdminDashboard = () => {
                 <p className="text-xs mt-1">All user in-game credential requests have been processed.</p>
               </div>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {gameVerifications.map((req) => (
-                <div key={req.id} className="glass-panel p-6 border border-gold/30 bg-card/50 rounded-2xl flex flex-col justify-between gap-4">
-                  <div>
-                    <div className="flex items-center justify-between border-b border-borderColor pb-3 mb-3">
-                      <div className="flex items-center gap-2">
-                        <UserIcon size={18} className="text-gold" />
-                        <span className="font-bold text-white text-sm">{req.userEmail}</span>
-                      </div>
-                      <span className="text-[10px] font-extrabold uppercase bg-secondary/15 border border-secondary/30 text-secondary px-2 py-0.5 rounded flex items-center gap-1.5">
-                        <span className="relative flex h-1.5 w-1.5">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-secondary"></span>
-                        </span>
-                        PENDING REVIEW
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="bg-background/50 p-3 rounded-lg border border-borderColor/60">
-                        <p className="text-textSecondary font-semibold uppercase text-[10px] mb-1">Requested In-Game Name</p>
-                        <p className="font-bold text-white text-sm">{req.requestedGameName || 'Not Provided'}</p>
-                        {req.currentGameName && (
-                          <p className="text-[11px] text-textSecondary mt-1">Old: {req.currentGameName}</p>
-                        )}
-                      </div>
-
-                      <div className="bg-background/50 p-3 rounded-lg border border-borderColor/60">
-                        <p className="text-textSecondary font-semibold uppercase text-[10px] mb-1">Requested Free Fire UID</p>
-                        <p className="font-mono font-bold text-gold text-sm">{req.requestedFreeFireUid || 'Not Provided'}</p>
-                        {req.currentFreeFireUid && (
-                          <p className="text-[11px] text-textSecondary mt-1">Old: {req.currentFreeFireUid}</p>
-                        )}
-                      </div>
-
-                      <div className="col-span-2 bg-background/50 p-3 rounded-lg border border-borderColor/60 flex items-center justify-between">
-                        <div>
-                          <p className="text-textSecondary font-semibold uppercase text-[10px]">Requested Game Level</p>
-                          <p className="font-bold text-emerald-400 text-sm">Level {req.requestedGameLevel || 1}</p>
+          ) : (() => {
+            const { slice: pagedVerifs, currentPage } = paginateItems(gameVerifications, gameVerifPage, 8);
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {pagedVerifs.map((req) => (
+                    <div key={req.id} className="glass-panel p-6 border border-gold/30 bg-card/50 rounded-2xl flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between border-b border-borderColor pb-3 mb-3">
+                          <div className="flex items-center gap-2">
+                            <UserIcon size={18} className="text-gold" />
+                            <span className="font-bold text-white text-sm">{req.userEmail}</span>
+                          </div>
+                          <span className="text-[10px] font-extrabold uppercase bg-secondary/15 border border-secondary/30 text-secondary px-2 py-0.5 rounded flex items-center gap-1.5">
+                            <span className="relative flex h-1.5 w-1.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-secondary"></span>
+                            </span>
+                            PENDING REVIEW
+                          </span>
                         </div>
-                        <span className="text-[11px] text-textSecondary">
-                          Submitted: {new Date(req.createdAt).toLocaleDateString()} {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
+
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div className="bg-background/50 p-3 rounded-lg border border-borderColor/60">
+                            <p className="text-textSecondary font-semibold uppercase text-[10px] mb-1">Requested In-Game Name</p>
+                            <p className="font-bold text-white text-sm">{req.requestedGameName || 'Not Provided'}</p>
+                            {req.currentGameName && (
+                              <p className="text-[11px] text-textSecondary mt-1">Old: {req.currentGameName}</p>
+                            )}
+                          </div>
+
+                          <div className="bg-background/50 p-3 rounded-lg border border-borderColor/60">
+                            <p className="text-textSecondary font-semibold uppercase text-[10px] mb-1">Requested Free Fire UID</p>
+                            <p className="font-mono font-bold text-gold text-sm">{req.requestedFreeFireUid || 'Not Provided'}</p>
+                            {req.currentFreeFireUid && (
+                              <p className="text-[11px] text-textSecondary mt-1">Old: {req.currentFreeFireUid}</p>
+                            )}
+                          </div>
+
+                          <div className="col-span-2 bg-background/50 p-3 rounded-lg border border-borderColor/60 flex items-center justify-between">
+                            <div>
+                              <p className="text-textSecondary font-semibold uppercase text-[10px]">Requested Game Level</p>
+                              <p className="font-bold text-emerald-400 text-sm">Level {req.requestedGameLevel || 1}</p>
+                            </div>
+                            <span className="text-[11px] text-textSecondary">
+                              Submitted: {new Date(req.createdAt).toLocaleDateString()} {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-3 border-t border-borderColor pt-4">
+                        <button
+                          onClick={() => {
+                            setSelectedReqForReject(req);
+                            setRejectionReasonInput('');
+                            setRejectModalOpen(true);
+                          }}
+                          disabled={actionLoading}
+                          className="px-4 py-2 rounded-lg text-xs font-bold bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          Reject Request
+                        </button>
+
+                        <button
+                          onClick={() => handleApproveGameVerification(req.id)}
+                          disabled={actionLoading}
+                          className="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <CheckCircle size={14} /> Approve Credentials
+                        </button>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-3 border-t border-borderColor pt-4">
-                    <button
-                      onClick={() => {
-                        setSelectedReqForReject(req);
-                        setRejectionReasonInput('');
-                        setRejectModalOpen(true);
-                      }}
-                      disabled={actionLoading}
-                      className="px-4 py-2 rounded-lg text-xs font-bold bg-secondary/15 border border-secondary/30 text-secondary hover:bg-secondary/20 transition-all cursor-pointer disabled:opacity-50"
-                    >
-                      Reject Request
-                    </button>
-
-                    <button
-                      onClick={() => handleApproveGameVerification(req.id)}
-                      disabled={actionLoading}
-                      className="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      <CheckCircle size={14} /> Approve Credentials
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
+                <Pagination currentPage={currentPage} totalItems={gameVerifications.length} pageSize={8} onPageChange={setGameVerifPage} />
+              </div>
+            );
+          })()}
         </div>
       ) : adminView === 'payment-settings' ? (
         <div className="flex-grow max-w-4xl mx-auto w-full px-6 py-8 flex flex-col gap-8">

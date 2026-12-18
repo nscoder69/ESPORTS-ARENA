@@ -7,11 +7,15 @@ import { getMyRegisteredTournaments, getTournamentResults, getRoomCredentials } 
 import ResultsModal from '../components/ResultsModal';
 import TeamMembersModal from '../components/TeamMembersModal';
 import LoadingSpinner from '../components/LoadingSpinner';
+import Pagination from '../components/Pagination';
+import { paginateItems } from '../utils/pagination';
 
 const MatchHistory = () => {
   const [loading, setLoading] = useState(true);
   const [tournaments, setTournaments] = useState<any[]>([]);
   const [copiedInviteCode, setCopiedInviteCode] = useState<string | null>(null);
+  const [finishedPage, setFinishedPage] = useState(1);
+  const [activePage, setActivePage] = useState(1);
 
   // Team Members Modal state
   const [isTeamMembersModalOpen, setIsTeamMembersModalOpen] = useState(false);
@@ -143,7 +147,7 @@ const MatchHistory = () => {
                   <CheckCircle className="text-emerald-400" size={18} /> Finished Tournaments ({finishedTournaments.length})
                 </h3>
                 <div className="space-y-4">
-                  {finishedTournaments.map(t => (
+                  {paginateItems(finishedTournaments, finishedPage, 8).slice.map(t => (
                     <motion.div
                       key={t.id}
                       initial={{ opacity: 0, y: 10 }}
@@ -223,6 +227,13 @@ const MatchHistory = () => {
                     </motion.div>
                   ))}
                 </div>
+                <Pagination
+                  className="mt-4"
+                  currentPage={paginateItems(finishedTournaments, finishedPage, 8).currentPage}
+                  totalItems={finishedTournaments.length}
+                  pageSize={8}
+                  onPageChange={setFinishedPage}
+                />
               </div>
             )}
 
@@ -233,7 +244,7 @@ const MatchHistory = () => {
                   <Trophy className="text-primary" size={18} /> Active & Upcoming Tournaments ({activeTournaments.length})
                 </h3>
                 <div className="space-y-4">
-                  {activeTournaments.map(t => (
+                  {paginateItems(activeTournaments, activePage, 8).slice.map(t => (
                     <motion.div
                       key={t.id}
                       initial={{ opacity: 0, y: 10 }}
@@ -323,6 +334,13 @@ const MatchHistory = () => {
                     </motion.div>
                   ))}
                 </div>
+                <Pagination
+                  className="mt-4"
+                  currentPage={paginateItems(activeTournaments, activePage, 8).currentPage}
+                  totalItems={activeTournaments.length}
+                  pageSize={8}
+                  onPageChange={setActivePage}
+                />
               </div>
             )}
           </div>
