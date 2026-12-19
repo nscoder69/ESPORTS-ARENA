@@ -978,7 +978,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Played</th>
                   <th className="py-2.5 px-3">Booyahs</th>
-                  <th className="py-2.5 px-3">Kills</th>
+                  {arena.matchMode !== 'CLASH_SQUAD' && <th className="py-2.5 px-3">Kills</th>}
                   <th className="py-2.5 px-3 text-right">Points</th>
                 </tr>
               </thead>
@@ -1003,7 +1003,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                     </td>
                     <td className="py-2.5 px-3 text-textSecondary">{s.matchesPlayed}</td>
                     <td className="py-2.5 px-3 text-gold font-bold">{s.booyahs}</td>
-                    <td className="py-2.5 px-3 text-white">{s.kills}</td>
+                    {arena.matchMode !== 'CLASH_SQUAD' && <td className="py-2.5 px-3 text-white">{s.kills}</td>}
                     <td className="py-2.5 px-3 text-right font-extrabold text-primary">{s.totalPoints}</td>
                   </tr>
                 ))}

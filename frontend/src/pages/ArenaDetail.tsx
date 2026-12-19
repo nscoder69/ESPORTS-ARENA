@@ -339,7 +339,8 @@ export default function ArenaDetail() {
                   <div className="text-lg font-display font-extrabold text-white truncate">{winnerName || 'Winner TBD'}</div>
                   {championStanding && (
                     <div className="text-[11px] text-textSecondary">
-                      <strong className="text-gold">{championStanding.totalPoints}</strong> pts • {championStanding.booyahs} wins • {championStanding.kills} kills
+                      <strong className="text-gold">{championStanding.totalPoints}</strong> pts • {championStanding.booyahs} wins
+                      {arena.matchMode !== 'CLASH_SQUAD' ? ` • ${championStanding.kills} kills` : ''}
                     </div>
                   )}
                 </div>
@@ -355,7 +356,8 @@ export default function ArenaDetail() {
                   <div className="text-lg font-display font-bold text-white truncate">{secondName || '—'}</div>
                   {secondStanding && (
                     <div className="text-[11px] text-textSecondary">
-                      <strong className="text-white">{secondStanding.totalPoints}</strong> pts • {secondStanding.booyahs} wins • {secondStanding.kills} kills
+                      <strong className="text-white">{secondStanding.totalPoints}</strong> pts • {secondStanding.booyahs} wins
+                      {arena.matchMode !== 'CLASH_SQUAD' ? ` • ${secondStanding.kills} kills` : ''}
                     </div>
                   )}
                 </div>
@@ -371,7 +373,8 @@ export default function ArenaDetail() {
                   <div className="text-lg font-display font-bold text-white truncate">{thirdName || '—'}</div>
                   {thirdStanding && (
                     <div className="text-[11px] text-textSecondary">
-                      <strong className="text-white">{thirdStanding.totalPoints}</strong> pts • {thirdStanding.booyahs} wins • {thirdStanding.kills} kills
+                      <strong className="text-white">{thirdStanding.totalPoints}</strong> pts • {thirdStanding.booyahs} wins
+                      {arena.matchMode !== 'CLASH_SQUAD' ? ` • ${thirdStanding.kills} kills` : ''}
                     </div>
                   )}
                 </div>
@@ -831,7 +834,7 @@ export default function ArenaDetail() {
                   <th className="py-2.5 px-3">Team</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Wins / Booyahs</th>
-                  <th className="py-2.5 px-3">Kills</th>
+                  {arena.matchMode !== 'CLASH_SQUAD' && <th className="py-2.5 px-3">Kills</th>}
                   <th className="py-2.5 px-3 text-right">Points</th>
                 </tr>
               </thead>
@@ -855,7 +858,7 @@ export default function ArenaDetail() {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-gold font-bold">{s.booyahs}</td>
-                    <td className="py-2.5 px-3 text-white">{s.kills}</td>
+                    {arena.matchMode !== 'CLASH_SQUAD' && <td className="py-2.5 px-3 text-white">{s.kills}</td>}
                     <td className="py-2.5 px-3 text-right font-extrabold text-primary">{s.totalPoints}</td>
                   </tr>
                 ))}
