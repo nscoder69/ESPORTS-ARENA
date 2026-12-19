@@ -65,10 +65,14 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
   const [busy, setBusy] = useState(false);
   const [matchPages, setMatchPages] = useState<Record<string, number>>({});
   const [expandedMatches, setExpandedMatches] = useState<Record<string, boolean>>({});
+  const [expandedRounds, setExpandedRounds] = useState<Record<string, boolean>>({});
   const [standingsPage, setStandingsPage] = useState(1);
 
   const toggleMatchDetails = (matchId: string) => {
     setExpandedMatches((prev) => ({ ...prev, [matchId]: !prev[matchId] }));
+  };
+  const toggleRoundDetails = (roundId: string) => {
+    setExpandedRounds((prev) => ({ ...prev, [roundId]: !prev[roundId] }));
   };
   const [auditPage, setAuditPage] = useState(1);
 
@@ -829,7 +833,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
 
       {/* Rounds & Lobbies List */}
       {subTab === 'rounds' && (
-        <div className="space-y-6">
+        <div className="space-y-3">
           {rounds.length === 0 ? (
             <div className="glass-panel p-8 text-center text-textSecondary text-sm">
               {arena.status === 'REGISTRATION_OPEN' || arena.status === 'DRAFT'
@@ -840,10 +844,18 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
             [...rounds].reverse().map((round) => {
               const isLatest = latestRound?.id === round.id;
               const verifiedCount = round.matches.filter((m) => m.status === 'VERIFIED').length;
+              const isRoundExpanded = Boolean(expandedRounds[round.id]);
               return (
-                <div key={round.id} className="glass-panel p-5 border border-borderColor space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borderColor pb-3">
-                    <div className="flex items-center gap-2.5">
+                <div
+                  key={round.id}
+                  className={`glass-panel p-4 sm:p-5 border border-borderColor ${isRoundExpanded ? 'space-y-4' : ''}`}
+                >
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-3 ${
+                      isRoundExpanded ? 'border-b border-borderColor pb-3' : ''
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span className="px-2.5 py-1 rounded bg-primary/20 text-primary font-extrabold text-xs">
                         ROUND {round.roundNo}
                       </span>
@@ -864,7 +876,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                       <span className="text-[11px] font-mono text-textSecondary">Seed: {round.shuffleSeed}</span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {round.status === 'IN_PROGRESS' && (
                         <button
                           onClick={() => handleCompleteRound(round.id)}
@@ -892,11 +904,19 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                           <RotateCcw size={13} /> Rollback Round
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => toggleRoundDetails(round.id)}
+                        className="px-2.5 py-1.5 rounded bg-elevated hover:bg-card border border-borderColor text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+                      >
+                        {isRoundExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        {isRoundExpanded ? 'Hide Details' : 'Details'}
+                      </button>
                     </div>
                   </div>
 
                   {/* Matches Grid */}
-                  {(() => {
+                  {isRoundExpanded && (() => {
                     const { slice: pagedMatches, currentPage: safeMPage } = paginateItems(
                       round.matches,
                       matchPages[round.id] || 1,
