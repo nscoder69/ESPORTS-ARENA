@@ -43,6 +43,7 @@ class ArenaCalculatorAndShuffleTest {
     @Mock private RealtimeEventPublisher realtimeEventPublisher;
 
     private ArenaAuditService auditService;
+    private ArenaPlayoffService playoffService;
     private ArenaCalculatorService calculatorService;
     private ArenaShuffleService shuffleService;
     private User adminUser;
@@ -53,12 +54,20 @@ class ArenaCalculatorAndShuffleTest {
         auditService = new ArenaAuditService(
                 auditLogRepository, arenaTeamMemberRepository,
                 participantRepository, resultRepository, userRepository, objectMapper);
+        ArenaScoringService scoringService = new ArenaScoringService(
+                arenaRepository, arenaTeamRepository, arenaRoundRepository,
+                arenaMatchRepository, participantRepository, resultRepository,
+                standingRepository, userRepository, notificationService, realtimeEventPublisher, auditService);
+        playoffService = new ArenaPlayoffService(
+                arenaMatchRepository, arenaTeamRepository, arenaRoundRepository, standingRepository, auditService);
         calculatorService = new ArenaCalculatorService(
                 arenaRepository, arenaTeamRepository, arenaRoundRepository, auditService);
         shuffleService = new ArenaShuffleService(
                 arenaRepository, arenaTeamRepository, arenaRoundRepository,
                 arenaMatchRepository, participantRepository, standingRepository,
-                notificationService, realtimeEventPublisher, auditService);
+                notificationService, realtimeEventPublisher, auditService, playoffService);
+        // Keep reference active for potential future test checks
+        assertNotNull(scoringService);
 
         Role adminRole = new Role();
         adminRole.setName("ROLE_SUPER_ADMIN");

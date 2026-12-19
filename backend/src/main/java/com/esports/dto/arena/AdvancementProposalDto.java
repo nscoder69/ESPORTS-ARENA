@@ -23,6 +23,10 @@ public class AdvancementProposalDto {
     private String proposedChampionTeamName;
     private List<CandidateTeamDto> advancingTeams;
     private List<CandidateTeamDto> eliminatedTeams;
+    private String stageType; // LEAGUE_CONTINUE, TIE_BREAKER, TOP4_QUALIFICATION, PLAYOFF_STAGE_1..3, PLAYOFF_FINAL
+    private Boolean tieBreakerRecommended;
+    private List<UUID> tiedCandidateIds;
+    private String tieBreakerNote;
     private String summary;
 
     @Data

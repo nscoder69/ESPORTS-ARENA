@@ -59,10 +59,23 @@ public class ArenaRoundController {
             @RequestBody(required = false) Map<String, Object> body,
             Authentication authentication) {
         Long seed = null;
-        if (body != null && body.get("seed") != null) {
+        if (body != null && body.get("seed") != null && !String.valueOf(body.get("seed")).isBlank()) {
             seed = Long.parseLong(String.valueOf(body.get("seed")));
         }
-        return ResponseEntity.ok(shuffleService.generateNextRound(id, seed, authentication.getName()));
+        boolean forceTieBreaker = body != null && Boolean.TRUE.equals(body.get("forceTieBreaker"));
+        return ResponseEntity.ok(shuffleService.generateNextRound(id, seed, authentication.getName(), forceTieBreaker));
+    }
+
+    @PostMapping("/{id}/playoffs/configure")
+    public ResponseEntity<ArenaDto> configurePlayoffs(
+            @PathVariable UUID id,
+            @RequestBody Map<String, Object> body,
+            Authentication authentication) {
+        boolean enabled = body != null && Boolean.TRUE.equals(body.get("playoffsEnabled"));
+        String tieBreakerMode = body != null && body.get("tieBreakerMode") != null
+                ? String.valueOf(body.get("tieBreakerMode"))
+                : "STATS_FIRST";
+        return ResponseEntity.ok(eliminationService.configurePlayoffs(id, enabled, tieBreakerMode, authentication.getName()));
     }
 
     @GetMapping("/public/{id}/rounds")

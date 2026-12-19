@@ -22,6 +22,10 @@ public class ArenaEliminationRules {
     private Integer topKPerLobby;
     /** Auto-eliminate teams with 0 points in the round (if enabled). */
     private Boolean autoEliminateZeroPoints = false;
+    /** When true for Point-Based Clash Squad (>=4 teams), League advances Top 4 into a 5-match Playoff bracket. */
+    private Boolean playoffsEnabled = false;
+    /** STATS_FIRST (Points->Booyahs->RD->H2H, match only if still deadlocked) or MATCH_ON_POINTS_TIE. */
+    private String tieBreakerMode = "STATS_FIRST";
     /** Custom display label summarizing elimination format for UI. */
     private String summary;
 

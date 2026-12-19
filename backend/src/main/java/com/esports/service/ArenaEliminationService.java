@@ -35,6 +35,7 @@ public class ArenaEliminationService {
     private final ArenaAuditService auditService;
     private final ArenaScoringService scoringService;
     private final ArenaShuffleService shuffleService;
+    private final ArenaPlayoffService playoffService;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -197,6 +198,9 @@ public class ArenaEliminationService {
                 : (Boolean.TRUE.equals(proposed.getArenaCompletable())
                 || (arena.getAdvancementType() == ArenaAdvancementType.ELIMINATION && chosenAdvIds.size() <= 1 && !chosenAdvIds.isEmpty()));
 
+        boolean lockingTop4Playoffs = !finishArena && "TOP4_QUALIFICATION".equals(proposed.getStageType()) && chosenAdvIds.size() == 4;
+        boolean lockingPlayoffSemiThird = "PLAYOFF_STAGE_3".equals(proposed.getStageType()) && chosenElimIds.size() == 1;
+
         UUID championId = req != null && req.getChampionTeamId() != null
                 ? req.getChampionTeamId()
                 : proposed.getProposedChampionTeamId();
@@ -220,6 +224,9 @@ public class ArenaEliminationService {
                 t.setStatus(ArenaTeamStatus.ELIMINATED);
                 t.setEliminatedInRound(round.getRoundNo());
                 arenaTeamRepository.save(t);
+                if (lockingPlayoffSemiThird) {
+                    arena.setThirdPlaceTeamId(t.getId());
+                }
                 safeNotify(t.getCaptain(),
                         "Arena Update: Eliminated in Round " + round.getRoundNo(),
                         "Your team '" + t.getTeamName() + "' was eliminated in Round " + round.getRoundNo()
@@ -227,11 +234,31 @@ public class ArenaEliminationService {
             }
         }
 
-        for (UUID advId : chosenAdvIds) {
+        // Preserve exact advancing seed ordering when Top 4 locks into Playoffs
+        List<UUID> advOrder = new ArrayList<>();
+        if (lockingTop4Playoffs && proposed.getAdvancingTeams() != null) {
+            for (var c : proposed.getAdvancingTeams()) {
+                if (chosenAdvIds.contains(c.getArenaTeamId())) advOrder.add(c.getArenaTeamId());
+            }
+            for (UUID id : chosenAdvIds) {
+                if (!advOrder.contains(id)) advOrder.add(id);
+            }
+        } else {
+            advOrder.addAll(chosenAdvIds);
+        }
+
+        int seedCounter = 1;
+        for (UUID advId : advOrder) {
             ArenaTeam t = teamMap.get(advId);
             if (t == null) continue;
             if (finishArena) {
                 t.setStatus(advId.equals(championId) ? ArenaTeamStatus.CHAMPION : ArenaTeamStatus.COMPLETED);
+            } else if (lockingTop4Playoffs) {
+                t.setStatus(ArenaTeamStatus.FINALIST);
+                t.setSeed(seedCounter++);
+            } else if (t.getStatus() == ArenaTeamStatus.FINALIST) {
+                // Keep FINALIST seed preserved during ongoing Playoff stages
+                t.setStatus(ArenaTeamStatus.FINALIST);
             } else {
                 t.setStatus(nextFinalLobby ? ArenaTeamStatus.FINALIST : ArenaTeamStatus.ACTIVE);
             }
@@ -241,7 +268,8 @@ public class ArenaEliminationService {
                 safeNotify(t.getCaptain(),
                         "Qualified for Next Round: " + arena.getName(),
                         "'" + t.getTeamName() + "' advanced past Round " + round.getRoundNo()
-                                + (nextFinalLobby ? " into the Grand Final Lobby!" : "!"));
+                                + (nextFinalLobby ? " into the Grand Final Lobby!"
+                                : lockingTop4Playoffs ? " into the Top-4 Playoff Bracket!" : "!"));
             }
         }
 
@@ -331,23 +359,33 @@ public class ArenaEliminationService {
         snapshot.put("matchCount", matches.size());
         snapshot.put("arenaStatusBefore", arena.getStatus().name());
 
+        boolean wasPlayoffBracketRound = matches.stream()
+                .anyMatch(m -> m.getMatchKind() != null && m.getMatchKind().isPlayoffBracketMatch());
+        boolean wasSemiFinal = matches.stream().anyMatch(m -> m.getMatchKind() == ArenaMatchKind.SEMI_FINAL);
+
         // Revert team eliminations from this round and revert unpaired/filler/challenge counters
         List<ArenaTeam> teams = arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId());
         for (ArenaTeam t : teams) {
             boolean dirty = false;
             if (Objects.equals(t.getEliminatedInRound(), round.getRoundNo())) {
-                t.setStatus(ArenaTeamStatus.ACTIVE);
+                t.setStatus(wasPlayoffBracketRound ? ArenaTeamStatus.FINALIST : ArenaTeamStatus.ACTIVE);
                 t.setEliminatedInRound(null);
                 dirty = true;
-            } else if (t.getStatus() == ArenaTeamStatus.CHAMPION
-                    || t.getStatus() == ArenaTeamStatus.COMPLETED
-                    || t.getStatus() == ArenaTeamStatus.FINALIST) {
+            } else if (t.getStatus() == ArenaTeamStatus.CHAMPION || t.getStatus() == ArenaTeamStatus.COMPLETED) {
+                t.setStatus(wasPlayoffBracketRound ? ArenaTeamStatus.FINALIST : ArenaTeamStatus.ACTIVE);
+                dirty = true;
+            } else if (!wasPlayoffBracketRound && t.getStatus() == ArenaTeamStatus.FINALIST) {
                 t.setStatus(ArenaTeamStatus.ACTIVE);
+                t.setSeed(null);
                 dirty = true;
             }
             if (dirty) {
                 arenaTeamRepository.save(t);
             }
+        }
+
+        if (wasSemiFinal) {
+            arena.setThirdPlaceTeamId(null);
         }
 
         for (ArenaMatch m : matches) {
@@ -384,7 +422,9 @@ public class ArenaEliminationService {
         long remainingRounds = arenaRoundRepository.countByArenaIdAndIsDeletedFalse(arena.getId());
         arena.setWinnerTeamId(null);
         arena.setSecondPlaceTeamId(null);
-        arena.setThirdPlaceTeamId(null);
+        if (!wasPlayoffBracketRound || wasSemiFinal) {
+            arena.setThirdPlaceTeamId(null);
+        }
         arena.setCompletedAt(null);
         arena.setStatus(remainingRounds > 0 ? ArenaStatus.ROUND_COMPLETED : ArenaStatus.MODE_SELECTED);
         Arena saved = arenaRepository.save(arena);
@@ -408,7 +448,13 @@ public class ArenaEliminationService {
                 .toList();
 
         List<ArenaStanding> standings = new ArrayList<>(standingRepository.findOrderedByArenaId(arena.getId()));
-        standings.sort(ArenaScoringService.standingComparator());
+        List<ArenaMatch> allMatches = arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()).stream()
+                .filter(m -> m.getRound() == null || !Boolean.TRUE.equals(m.getRound().getIsDeleted()))
+                .toList();
+        List<ArenaMatch> verifiedMatches = allMatches.stream()
+                .filter(m -> m.getStatus() == ArenaMatchStatus.VERIFIED)
+                .toList();
+        ArenaScoringService.sortStandingsWithTieBreakers(standings, verifiedMatches);
         Map<UUID, ArenaStanding> standingMap = standings.stream()
                 .collect(Collectors.toMap(s -> s.getArenaTeam().getId(), s -> s));
 
@@ -417,6 +463,9 @@ public class ArenaEliminationService {
                 round.getRulesSnapshotJson() != null ? round.getRulesSnapshotJson() : arena.getRulesJson());
 
         if (arena.getAdvancementType() == ArenaAdvancementType.POINT_BASED) {
+            if (playoffService.isPlayoffsActive(arena, rules, allMatches)) {
+                return buildPlayoffAwareProposal(arena, round, matches, allMatches, verifiedMatches, activeTeams, standingMap, roundPointsMap, rules);
+            }
             List<AdvancementProposalDto.CandidateTeamDto> advancing = activeTeams.stream()
                     .sorted(Comparator.comparing(t -> {
                         ArenaStanding s = standingMap.get(t.getId());
@@ -681,6 +730,22 @@ public class ArenaEliminationService {
             List<ArenaTeam> allTeams,
             UUID championId) {
         if (allTeams.isEmpty()) return List.of();
+        List<ArenaMatch> allArenaMatches = arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()).stream()
+                .filter(m -> m.getRound() == null || !Boolean.TRUE.equals(m.getRound().getIsDeleted()))
+                .toList();
+        ArenaMatch grandFinal = ArenaPlayoffService.latestMatchOfKind(allArenaMatches, ArenaMatchKind.GRAND_FINAL);
+        if (grandFinal != null && grandFinal.getStatus() == ArenaMatchStatus.VERIFIED && grandFinal.getWinner() != null) {
+            List<ArenaTeam> playoffPodium = new ArrayList<>(3);
+            ArenaTeam first = grandFinal.getWinner();
+            ArenaTeam second = ArenaPlayoffService.loserOf(grandFinal);
+            ArenaMatch semiFinal = ArenaPlayoffService.latestMatchOfKind(allArenaMatches, ArenaMatchKind.SEMI_FINAL);
+            ArenaTeam third = ArenaPlayoffService.loserOf(semiFinal);
+            if (first != null) playoffPodium.add(first);
+            if (second != null && !second.getId().equals(first != null ? first.getId() : null)) playoffPodium.add(second);
+            if (third != null) playoffPodium.add(third);
+            return playoffPodium;
+        }
+
         Set<UUID> finalParticipantIds = new HashSet<>();
         for (ArenaMatch m : roundMatches) {
             for (ArenaMatchParticipant p : participantRepository.findByMatchIdOrderBySlotNoAsc(m.getId())) {
@@ -835,6 +900,273 @@ public class ArenaEliminationService {
                 .registeredTeamCount((long) teams.size())
                 .activeTeamCount(activeCount);
         auditService.applyPrizeAndCompletionFields(arena, teams, builder);
+        builder.playoffBracket(playoffService.buildBracketDto(arena, true));
         return builder.build();
+    }
+
+    @Transactional
+    public ArenaDto configurePlayoffs(UUID arenaId, Boolean enabled, String tieBreakerMode, String adminEmail) {
+        User admin = auditService.verifyAdmin(adminEmail);
+        Arena arena = arenaRepository.findByIdForUpdate(arenaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Arena not found"));
+        if (arena.getMatchMode() != ArenaMatchMode.CLASH_SQUAD || arena.getAdvancementType() != ArenaAdvancementType.POINT_BASED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Top-4 Playoff Brackets are only supported for Point-Based Clash Squad Arenas");
+        }
+        if (arena.getStatus() == ArenaStatus.ARENA_COMPLETED || arena.getStatus() == ArenaStatus.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot change playoff settings after Arena completion");
+        }
+
+        List<ArenaMatch> allMatches = arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arenaId)
+                .stream()
+                .filter(m -> m.getRound() == null || !Boolean.TRUE.equals(m.getRound().getIsDeleted()))
+                .toList();
+        boolean playoffMatchesStarted = allMatches.stream()
+                .anyMatch(m -> m.getMatchKind() == ArenaMatchKind.TIE_BREAKER
+                        || (m.getMatchKind() != null && m.getMatchKind().isPlayoffBracketMatch()));
+        if (!Boolean.TRUE.equals(enabled) && playoffMatchesStarted) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Roll back existing Playoff / Tie-Breaker rounds before disabling Top-4 Playoffs");
+        }
+
+        ArenaEliminationRules rules = auditService.parseEliminationRules(arena.getRulesJson());
+        rules.setPlayoffsEnabled(Boolean.TRUE.equals(enabled));
+        if (tieBreakerMode != null && !tieBreakerMode.isBlank()) {
+            rules.setTieBreakerMode("MATCH_ON_POINTS_TIE".equalsIgnoreCase(tieBreakerMode.trim()) ? "MATCH_ON_POINTS_TIE" : "STATS_FIRST");
+        }
+        arena.setRulesJson(auditService.toJson(rules));
+        Arena saved = arenaRepository.save(arena);
+
+        if (!allMatches.isEmpty()) {
+            scoringService.recomputeStandings(arenaId);
+        }
+        Optional<ArenaRound> latestOpt = arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arenaId);
+        if (latestOpt.isPresent() && latestOpt.get().getStatus() == ArenaRoundStatus.COMPLETED && !playoffMatchesStarted) {
+            ArenaRound latest = latestOpt.get();
+            List<ArenaMatch> latestMatches = arenaMatchRepository
+                    .findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(latest.getId());
+            AdvancementProposalDto refreshed = buildProposal(saved, latest, latestMatches);
+            latest.setProposedAdvancementJson(auditService.toJson(refreshed));
+            arenaRoundRepository.save(latest);
+        }
+
+        auditService.log(saved, admin, "PLAYOFF_CONFIG_UPDATED", null,
+                Map.of("playoffsEnabled", rules.getPlayoffsEnabled(), "tieBreakerMode", String.valueOf(rules.getTieBreakerMode())),
+                "Updated Top-4 Playoff configuration");
+        ArenaDto dto = arenaDtoForAdmin(saved);
+        realtimeEventPublisher.publishArenaUpdate(arenaId, "ARENA_UPDATED", dto);
+        realtimeEventPublisher.publishAdminUpdate("ARENA_UPDATED", dto);
+        return dto;
+    }
+
+    private AdvancementProposalDto buildPlayoffAwareProposal(
+            Arena arena,
+            ArenaRound round,
+            List<ArenaMatch> roundMatches,
+            List<ArenaMatch> allMatches,
+            List<ArenaMatch> verifiedMatches,
+            List<ArenaTeam> activeTeams,
+            Map<UUID, ArenaStanding> standingMap,
+            Map<UUID, BigDecimal> roundPointsMap,
+            ArenaEliminationRules rules) {
+
+        ArenaMatch gf = roundMatches.stream().filter(m -> m.getMatchKind() == ArenaMatchKind.GRAND_FINAL).findFirst().orElse(null);
+        if (gf != null && gf.getWinner() != null) {
+            ArenaTeam winner = gf.getWinner();
+            ArenaTeam runnerUp = ArenaPlayoffService.loserOf(gf);
+            ArenaMatch sf = ArenaPlayoffService.latestMatchOfKind(allMatches, ArenaMatchKind.SEMI_FINAL);
+            ArenaTeam third = ArenaPlayoffService.loserOf(sf);
+            List<AdvancementProposalDto.CandidateTeamDto> adv = List.of(
+                    toCandidate(winner, standingMap.get(winner.getId()), roundPointsMap.getOrDefault(winner.getId(), BigDecimal.ZERO),
+                            "Won Grand Final — 1st Place Champion (BOOYAH!)"));
+            List<AdvancementProposalDto.CandidateTeamDto> elim = runnerUp != null
+                    ? List.of(toCandidate(runnerUp, standingMap.get(runnerUp.getId()), roundPointsMap.getOrDefault(runnerUp.getId(), BigDecimal.ZERO),
+                            "Grand Final Runner-Up — 2nd Place"))
+                    : List.of();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(true)
+                    .finalLobbyNext(false)
+                    .stageType("PLAYOFF_FINAL")
+                    .proposedChampionTeamId(winner.getId())
+                    .proposedChampionTeamName(winner.getTeamName())
+                    .advancingTeams(adv)
+                    .eliminatedTeams(elim)
+                    .summary("Grand Final finished! 1st: " + winner.getTeamName()
+                            + (runnerUp != null ? ", 2nd: " + runnerUp.getTeamName() : "")
+                            + (third != null ? ", 3rd: " + third.getTeamName() : "") + ". Confirm to distribute prizes.")
+                    .build();
+        }
+
+        ArenaMatch sf = roundMatches.stream().filter(m -> m.getMatchKind() == ArenaMatchKind.SEMI_FINAL).findFirst().orElse(null);
+        if (sf != null && sf.getWinner() != null) {
+            ArenaTeam q1Winner = ArenaPlayoffService.latestMatchOfKind(allMatches, ArenaMatchKind.QUALIFIER_1).getWinner();
+            ArenaTeam sfWinner = sf.getWinner();
+            ArenaTeam sfLoser = ArenaPlayoffService.loserOf(sf);
+            List<AdvancementProposalDto.CandidateTeamDto> adv = new ArrayList<>();
+            if (q1Winner != null) {
+                adv.add(toCandidate(q1Winner, standingMap.get(q1Winner.getId()), BigDecimal.ZERO, "Qualifier 1 Winner (Awaiting in Grand Final)"));
+            }
+            adv.add(toCandidate(sfWinner, standingMap.get(sfWinner.getId()), roundPointsMap.getOrDefault(sfWinner.getId(), BigDecimal.ZERO),
+                    "Won Semi-Final -> Advances to Grand Final"));
+            List<AdvancementProposalDto.CandidateTeamDto> elim = sfLoser != null
+                    ? List.of(toCandidate(sfLoser, standingMap.get(sfLoser.getId()), roundPointsMap.getOrDefault(sfLoser.getId(), BigDecimal.ZERO),
+                            "Semi-Final Exit — Holds 3rd Place"))
+                    : List.of();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(false)
+                    .finalLobbyNext(true)
+                    .stageType("PLAYOFF_STAGE_3")
+                    .advancingTeams(adv)
+                    .eliminatedTeams(elim)
+                    .summary("Semi-Final complete! " + sfWinner.getTeamName() + " faces "
+                            + (q1Winner != null ? q1Winner.getTeamName() : "Qualifier 1 Winner") + " in the Grand Final.")
+                    .build();
+        }
+
+        ArenaMatch wp = roundMatches.stream().filter(m -> m.getMatchKind() == ArenaMatchKind.WAITING_PLAYOFF).findFirst().orElse(null);
+        if (wp != null && wp.getWinner() != null) {
+            ArenaTeam q1Winner = ArenaPlayoffService.latestMatchOfKind(allMatches, ArenaMatchKind.QUALIFIER_1).getWinner();
+            ArenaTeam elimWinner = ArenaPlayoffService.latestMatchOfKind(allMatches, ArenaMatchKind.ELIMINATOR).getWinner();
+            ArenaTeam wpWinner = wp.getWinner();
+            ArenaTeam wpLoser = ArenaPlayoffService.loserOf(wp);
+            List<AdvancementProposalDto.CandidateTeamDto> adv = new ArrayList<>();
+            if (q1Winner != null) adv.add(toCandidate(q1Winner, standingMap.get(q1Winner.getId()), BigDecimal.ZERO, "1st Qualified Finalist"));
+            if (elimWinner != null) adv.add(toCandidate(elimWinner, standingMap.get(elimWinner.getId()), BigDecimal.ZERO, "Won 3v4 -> Plays Semi-Final"));
+            adv.add(toCandidate(wpWinner, standingMap.get(wpWinner.getId()), roundPointsMap.getOrDefault(wpWinner.getId(), BigDecimal.ZERO),
+                    "Won WT1 vs WT2 -> Advances to Semi-Final"));
+            List<AdvancementProposalDto.CandidateTeamDto> elim = wpLoser != null
+                    ? List.of(toCandidate(wpLoser, standingMap.get(wpLoser.getId()), roundPointsMap.getOrDefault(wpLoser.getId(), BigDecimal.ZERO),
+                            "Eliminated in WT1 vs WT2 — Holds 4th Place"))
+                    : List.of();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(false)
+                    .finalLobbyNext(false)
+                    .stageType("PLAYOFF_STAGE_2")
+                    .advancingTeams(adv)
+                    .eliminatedTeams(elim)
+                    .summary("Waiting Match (WT1 vs WT2) complete! " + wpWinner.getTeamName() + " advances to Semi-Final; "
+                            + (wpLoser != null ? wpLoser.getTeamName() : "loser") + " holds 4th Place.")
+                    .build();
+        }
+
+        boolean isStage1 = roundMatches.stream().anyMatch(m -> m.getMatchKind() == ArenaMatchKind.QUALIFIER_1 || m.getMatchKind() == ArenaMatchKind.ELIMINATOR);
+        if (isStage1) {
+            ArenaMatch q1 = roundMatches.stream().filter(m -> m.getMatchKind() == ArenaMatchKind.QUALIFIER_1).findFirst().orElse(null);
+            ArenaMatch e1 = roundMatches.stream().filter(m -> m.getMatchKind() == ArenaMatchKind.ELIMINATOR).findFirst().orElse(null);
+            List<AdvancementProposalDto.CandidateTeamDto> adv = new ArrayList<>();
+            if (q1 != null && q1.getWinner() != null) {
+                ArenaTeam wt1 = ArenaPlayoffService.loserOf(q1);
+                adv.add(toCandidate(q1.getWinner(), standingMap.get(q1.getWinner().getId()), BigDecimal.ZERO, "Qualified directly for Grand Final"));
+                if (wt1 != null) adv.add(toCandidate(wt1, standingMap.get(wt1.getId()), BigDecimal.ZERO, "Waiting List WT1 -> Plays WT1 vs WT2"));
+            }
+            if (e1 != null && e1.getWinner() != null) {
+                ArenaTeam wt2 = ArenaPlayoffService.loserOf(e1);
+                adv.add(toCandidate(e1.getWinner(), standingMap.get(e1.getWinner().getId()), BigDecimal.ZERO, "Advances directly to Semi-Final"));
+                if (wt2 != null) adv.add(toCandidate(wt2, standingMap.get(wt2.getId()), BigDecimal.ZERO, "Waiting List WT2 -> Plays WT1 vs WT2"));
+            }
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(false)
+                    .finalLobbyNext(false)
+                    .stageType("PLAYOFF_STAGE_1")
+                    .advancingTeams(adv)
+                    .eliminatedTeams(List.of())
+                    .summary("Opening Playoffs complete! Next match: WT1 vs WT2.")
+                    .build();
+        }
+
+        // League / Tie-Breaker evaluation
+        List<ArenaStanding> sortedActiveStandings = activeTeams.stream()
+                .map(t -> standingMap.get(t.getId()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(ArrayList::new));
+        ArenaScoringService.sortStandingsWithTieBreakers(sortedActiveStandings, verifiedMatches);
+
+        boolean hasTbMatches = roundMatches.stream().anyMatch(m -> m.getMatchKind() == ArenaMatchKind.TIE_BREAKER);
+        List<ArenaRound> rounds = arenaRoundRepository.findByArenaIdAndIsDeletedFalseOrderByRoundNoAsc(arena.getId());
+        boolean leagueFinished = hasTbMatches || playoffService.isLeagueQuotaCompleted(arena, activeTeams, standingMap, rounds, round);
+
+        if (!leagueFinished) {
+            List<AdvancementProposalDto.CandidateTeamDto> advancing = sortedActiveStandings.stream()
+                    .map(s -> toCandidate(s.getArenaTeam(), s, roundPointsMap.getOrDefault(s.getArenaTeam().getId(), BigDecimal.ZERO),
+                            "Continues in League stage"))
+                    .toList();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(false)
+                    .finalLobbyNext(false)
+                    .stageType("LEAGUE_CONTINUE")
+                    .advancingTeams(advancing)
+                    .eliminatedTeams(List.of())
+                    .summary("League round finished; teams continue toward Top-4 Playoff cutoff.")
+                    .build();
+        }
+
+        ArenaPlayoffService.CutoffTieAnalysis tie = playoffService.analyzeCutoffTies(
+                activeTeams, sortedActiveStandings, verifiedMatches, rules, false);
+
+        if (tie.isHasUnresolvedCutoffTie()) {
+            List<AdvancementProposalDto.CandidateTeamDto> adv = new ArrayList<>();
+            for (ArenaTeam t : tie.getSafeQualifiers()) {
+                adv.add(toCandidate(t, standingMap.get(t.getId()), BigDecimal.ZERO, "Safely qualified for Top 4"));
+            }
+            for (ArenaTeam t : tie.getTiedCandidates()) {
+                adv.add(toCandidate(t, standingMap.get(t.getId()), BigDecimal.ZERO, "Tied at Cutoff -> Plays Tie-Breaker"));
+            }
+            List<AdvancementProposalDto.CandidateTeamDto> elim = tie.getDefiniteEliminated().stream()
+                    .map(t -> toCandidate(t, standingMap.get(t.getId()), BigDecimal.ZERO, "Outside Top-4 cutoff"))
+                    .toList();
+            return AdvancementProposalDto.builder()
+                    .arenaId(arena.getId())
+                    .roundId(round.getId())
+                    .roundNo(round.getRoundNo())
+                    .arenaCompletable(false)
+                    .finalLobbyNext(false)
+                    .stageType("TIE_BREAKER")
+                    .tieBreakerRecommended(true)
+                    .tiedCandidateIds(tie.getTiedCandidates().stream().map(ArenaTeam::getId).toList())
+                    .tieBreakerNote(tie.getSummary())
+                    .advancingTeams(adv)
+                    .eliminatedTeams(elim)
+                    .summary("Cutoff tie detected! Confirm below and generate the Tie-Breaker round before starting Top-4 Playoffs.")
+                    .build();
+        }
+
+        List<ArenaTeam> top4 = tie.getSafeQualifiers();
+        List<AdvancementProposalDto.CandidateTeamDto> adv = new ArrayList<>();
+        for (int i = 0; i < top4.size(); i++) {
+            ArenaTeam t = top4.get(i);
+            String label = i < 2 ? ("#" + (i + 1) + " Seed -> Qualifier 1 (1v2)") : ("#" + (i + 1) + " Seed -> Eliminator (3v4)");
+            adv.add(toCandidate(t, standingMap.get(t.getId()), BigDecimal.ZERO, label));
+        }
+        List<AdvancementProposalDto.CandidateTeamDto> elim = tie.getDefiniteEliminated().stream()
+                .map(t -> toCandidate(t, standingMap.get(t.getId()), BigDecimal.ZERO, "Eliminated — outside Top 4"))
+                .toList();
+        return AdvancementProposalDto.builder()
+                .arenaId(arena.getId())
+                .roundId(round.getId())
+                .roundNo(round.getRoundNo())
+                .arenaCompletable(false)
+                .finalLobbyNext(false)
+                .stageType("TOP4_QUALIFICATION")
+                .tieBreakerRecommended(tie.isHasCutoffPointsTie())
+                .tieBreakerNote(tie.getSummary())
+                .advancingTeams(adv)
+                .eliminatedTeams(elim)
+                .summary("League complete! Confirm Top 4 seeds to unlock Playoff Stage 1 (#1 vs #2 & #3 vs #4).")
+                .build();
     }
 }

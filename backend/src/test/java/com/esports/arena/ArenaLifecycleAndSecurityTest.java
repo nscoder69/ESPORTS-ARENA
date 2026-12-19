@@ -61,21 +61,24 @@ class ArenaLifecycleAndSecurityTest {
                 auditLogRepository, arenaTeamMemberRepository,
                 participantRepository, resultRepository, userRepository, objectMapper);
 
-        arenaService = new ArenaServiceImpl(
-                arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
-                arenaRoundRepository, standingRepository, userRepository,
-                teamRepository, teamMemberRepository, walletRepository, transactionRepository,
-                notificationService, realtimeEventPublisher, fileUploadService, auditService);
-
         ArenaScoringService scoringService = new ArenaScoringService(
                 arenaRepository, arenaTeamRepository, arenaRoundRepository,
                 arenaMatchRepository, participantRepository, resultRepository,
                 standingRepository, userRepository, notificationService, realtimeEventPublisher, auditService);
 
+        ArenaPlayoffService playoffService = new ArenaPlayoffService(
+                arenaMatchRepository, arenaTeamRepository, arenaRoundRepository, standingRepository, auditService);
+
+        arenaService = new ArenaServiceImpl(
+                arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
+                arenaRoundRepository, standingRepository, userRepository,
+                teamRepository, teamMemberRepository, walletRepository, transactionRepository,
+                notificationService, realtimeEventPublisher, fileUploadService, auditService, playoffService);
+
         ArenaShuffleService shuffleService = new ArenaShuffleService(
                 arenaRepository, arenaTeamRepository, arenaRoundRepository,
                 arenaMatchRepository, participantRepository, standingRepository,
-                notificationService, realtimeEventPublisher, auditService);
+                notificationService, realtimeEventPublisher, auditService, playoffService);
 
         eliminationService = new ArenaEliminationService(
                 arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
@@ -83,7 +86,7 @@ class ArenaLifecycleAndSecurityTest {
                 resultRepository, standingRepository, userRepository,
                 walletRepository, transactionRepository,
                 notificationService, realtimeEventPublisher, auditService,
-                scoringService, shuffleService, objectMapper);
+                scoringService, shuffleService, playoffService, objectMapper);
 
         Role playerRole = new Role();
         playerRole.setName("ROLE_PLAYER");

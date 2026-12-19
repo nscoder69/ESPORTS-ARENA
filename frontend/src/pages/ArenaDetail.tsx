@@ -21,6 +21,8 @@ import {
   joinArenaViaInvite,
   withdrawArena,
   flagMatchDispute,
+  isLeagueMatchKind,
+  formatArenaMatchKindLabel,
 } from '../services/arenaService';
 import { getMyTeams } from '../services/teamService';
 import { getImageUrl } from '../services/api';
@@ -28,6 +30,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import Pagination from '../components/Pagination';
 import { paginateItems } from '../utils/pagination';
 import ArenaCountdown from '../components/ArenaCountdown';
+import ArenaPlayoffBracket from '../components/arena/ArenaPlayoffBracket';
 import { formatArenaDateTime } from '../utils/arenaDate';
 
 export default function ArenaDetail() {
@@ -664,15 +667,14 @@ export default function ArenaDetail() {
                             className={`px-2 py-0.5 rounded text-xs font-bold ${
                               m.matchKind === 'FILLER'
                                 ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                : m.matchKind === 'GRAND_FINAL'
+                                ? 'bg-gold/20 text-gold border border-gold/40'
+                                : m.matchKind === 'TIE_BREAKER'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                                 : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                             }`}
                           >
-                            {m.matchKind}{' '}
-                            {m.countsForTeamName
-                              ? `(Counts for ${m.countsForTeamName})`
-                              : m.matchKind === 'FILLER'
-                              ? '(Counts for Both)'
-                              : ''}
+                            {formatArenaMatchKindLabel(m.matchKind, m.countsForTeamName)}
                           </span>
                         )}
                       </div>
@@ -792,7 +794,12 @@ export default function ArenaDetail() {
                                   {arena.matchMode === 'CLASH_SQUAD'
                                     ? `${res.roundsWon}R`
                                     : `P${res.placement ?? '-'} • ${res.kills}K`}{' '}
-                                  • {res.points} pts
+                                  •{' '}
+                                  {isLeagueMatchKind(m.matchKind)
+                                    ? `${res.points} pts`
+                                    : m.winnerId === p.arenaTeamId
+                                    ? 'WIN'
+                                    : 'LOSS'}
                                 </span>
                               ) : (
                                 <span className="text-textSecondary">Scheduled</span>
@@ -845,7 +852,11 @@ export default function ArenaDetail() {
                   <th className="py-2.5 px-3">Team</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Wins / Booyahs</th>
-                  {arena.matchMode !== 'CLASH_SQUAD' && <th className="py-2.5 px-3">Kills</th>}
+                  {arena.matchMode === 'CLASH_SQUAD' ? (
+                    <th className="py-2.5 px-3">RD</th>
+                  ) : (
+                    <th className="py-2.5 px-3">Kills</th>
+                  )}
                   <th className="py-2.5 px-3 text-right">Points</th>
                 </tr>
               </thead>
@@ -869,7 +880,13 @@ export default function ArenaDetail() {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-gold font-bold">{s.booyahs}</td>
-                    {arena.matchMode !== 'CLASH_SQUAD' && <td className="py-2.5 px-3 text-white">{s.kills}</td>}
+                    {arena.matchMode === 'CLASH_SQUAD' ? (
+                      <td className={`py-2.5 px-3 font-mono font-bold ${s.roundDiff > 0 ? 'text-emerald-400' : s.roundDiff < 0 ? 'text-secondary' : 'text-textSecondary'}`}>
+                        {s.roundDiff > 0 ? `+${s.roundDiff}` : s.roundDiff}
+                      </td>
+                    ) : (
+                      <td className="py-2.5 px-3 text-white">{s.kills}</td>
+                    )}
                     <td className="py-2.5 px-3 text-right font-extrabold text-primary">{s.totalPoints}</td>
                   </tr>
                 ))}
@@ -887,6 +904,7 @@ export default function ArenaDetail() {
 
       {activeTab === 'brackets' && (
         <div className="space-y-5">
+          {arena.playoffBracket?.enabled && <ArenaPlayoffBracket bracket={arena.playoffBracket} />}
           {rounds.length === 0 ? (
             <div className="glass-panel p-8 text-center text-xs text-textSecondary">
               Brackets and lobbies will appear once Admin closes registration and generates Round 1.
@@ -918,13 +936,7 @@ export default function ArenaDetail() {
                               <span className="font-bold text-white">
                                 Lobby #{m.lobbyNo}
                                 {m.matchKind !== 'REGULAR'
-                                  ? ` (${
-                                      m.matchKind === 'FILLER'
-                                        ? m.countsForTeamName
-                                          ? `FILLER • Counts for ${m.countsForTeamName}`
-                                          : 'FILLER • Both Count'
-                                        : m.matchKind
-                                    })`
+                                  ? ` (${formatArenaMatchKindLabel(m.matchKind, m.countsForTeamName)})`
                                   : ''}
                               </span>
                               <span className="px-1.5 py-0.5 rounded bg-elevated border border-borderColor/60 text-[10px] text-textSecondary">
@@ -970,7 +982,13 @@ export default function ArenaDetail() {
                                   </span>
                                   {(() => {
                                     const res = m.results.find((mr) => mr.arenaTeamId === p.arenaTeamId);
-                                    return res ? <span className="text-primary font-bold">{res.points} pts</span> : null;
+                                    return res ? (
+                                      <span className="text-primary font-bold">
+                                        {isLeagueMatchKind(m.matchKind)
+                                          ? `${res.points} pts`
+                                          : `${res.roundsWon}R${m.winnerId === p.arenaTeamId ? ' • WIN' : ''}`}
+                                      </span>
+                                    ) : null;
                                   })()}
                                 </div>
                               ))}

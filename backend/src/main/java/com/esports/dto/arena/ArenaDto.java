@@ -50,6 +50,7 @@ public class ArenaDto {
     private ArenaShuffleStrategy shuffleStrategy;
     private ArenaScoringConfig scoringConfig;
     private ArenaEliminationRules eliminationRules;
+    private ArenaPlayoffBracketDto playoffBracket;
     private LocalDateTime regOpenAt;
     private LocalDateTime regCloseAt;
     private LocalDateTime startAt;

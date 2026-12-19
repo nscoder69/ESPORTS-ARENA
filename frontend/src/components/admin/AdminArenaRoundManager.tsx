@@ -20,6 +20,7 @@ import {
   previewArenaSchedule,
   selectArenaMode,
   generateNextArenaRound,
+  configureArenaPlayoffs,
   getPublicArenaRounds,
   getArenaLeaderboard,
   getArenaAuditLogs,
@@ -31,8 +32,11 @@ import {
   completeArenaRound,
   confirmArenaAdvancement,
   rollbackArenaRound,
+  isLeagueMatchKind,
+  formatArenaMatchKindLabel,
 } from '../../services/arenaService';
 import Pagination from '../Pagination';
+import ArenaPlayoffBracket from '../arena/ArenaPlayoffBracket';
 import { paginateItems } from '../../utils/pagination';
 import { formatArenaDateTime } from '../../utils/arenaDate';
 
@@ -171,16 +175,29 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
     }
   };
 
-  const handleGenerateRound = async () => {
+  const handleGenerateRound = async (forceTieBreaker = false) => {
     setBusy(true);
     try {
       const parsedSeed = customSeed.trim() ? Number(customSeed.trim()) : undefined;
-      await generateNextArenaRound(arena.id, parsedSeed);
+      await generateNextArenaRound(arena.id, parsedSeed, forceTieBreaker);
       setCustomSeed('');
       await onRefreshArena();
       await loadWorkspace();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to generate round');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfigurePlayoffs = async (enabled: boolean, tieBreakerMode: 'STATS_FIRST' | 'MATCH_ON_POINTS_TIE') => {
+    setBusy(true);
+    try {
+      await configureArenaPlayoffs(arena.id, enabled, tieBreakerMode);
+      await onRefreshArena();
+      await loadWorkspace();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update Top-4 Playoff configuration');
     } finally {
       setBusy(false);
     }
@@ -596,18 +613,46 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
             {wizardMode === 'CLASH_SQUAD' && (
               <>
                 {wizardAdv === 'POINT_BASED' ? (
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">CS Win Points (8R Fixed)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min={0}
-                      value={wizardScoring.csWinPoints}
-                      onChange={(e) => setWizardScoring({ ...wizardScoring, csWinPoints: Number(e.target.value) })}
-                      className="input-field py-2 text-xs w-full"
-                      title="Win Points (Loss: 0-3R=0, 4R=0.2, 5R=0.3, 6R=0.4, 7R=0.5)"
-                    />
-                  </div>
+                  <>
+                    <div>
+                      <label className="text-textSecondary font-bold block mb-1">CS Win Points (8R Fixed)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        value={wizardScoring.csWinPoints}
+                        onChange={(e) => setWizardScoring({ ...wizardScoring, csWinPoints: Number(e.target.value) })}
+                        className="input-field py-2 text-xs w-full"
+                        title="Win Points (Loss: 0-3R=0, 4R=0.2, 5R=0.3, 6R=0.4, 7R=0.5)"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-4 pt-1">
+                      <label className="flex items-center gap-2 text-gold font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(wizardRules.playoffsEnabled)}
+                          onChange={(e) =>
+                            setWizardRules({
+                              ...wizardRules,
+                              playoffsEnabled: e.target.checked,
+                              tieBreakerMode: wizardRules.tieBreakerMode || 'STATS_FIRST',
+                            })
+                          }
+                        />
+                        Enable Top-4 Playoff Bracket after League Rounds
+                      </label>
+                      {Boolean(wizardRules.playoffsEnabled) && (
+                        <select
+                          value={wizardRules.tieBreakerMode || 'STATS_FIRST'}
+                          onChange={(e) => setWizardRules({ ...wizardRules, tieBreakerMode: e.target.value })}
+                          className="input-field py-1.5 px-2 text-xs"
+                        >
+                          <option value="STATS_FIRST">Tie-Breaker: Stats First (RD → H2H)</option>
+                          <option value="MATCH_ON_POINTS_TIE">Tie-Breaker: Match on Points+Booyahs Tie</option>
+                        </select>
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <div>
                     <label className="text-textSecondary font-bold block mb-1">CS Win / Close Loss Pts</label>
@@ -678,19 +723,96 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
         </div>
       )}
 
+      {/* Top-4 Playoff Bracket & Ongoing League Toggle */}
+      {subTab === 'rounds' &&
+        arena.matchMode === 'CLASH_SQUAD' &&
+        arena.advancementType === 'POINT_BASED' &&
+        arena.status !== 'ARENA_COMPLETED' &&
+        arena.status !== 'CANCELLED' &&
+        arena.registeredTeamCount >= 4 &&
+        !arena.playoffBracket?.enabled && (
+          <div className="glass-panel p-4 border border-gold/30 bg-gold/5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="text-xs sm:text-sm font-bold text-gold flex items-center gap-1.5">
+                <Trophy size={15} /> Top-4 Playoff Bracket & Tie-Breaker Available
+              </h4>
+              <p className="text-[11px] text-textSecondary mt-0.5">
+                Enable #1 vs #2 (Q1), #3 vs #4 (Elim), WT1 vs WT2, Semi-Final, and Grand Final after your League rounds complete.
+              </p>
+            </div>
+            <button
+              onClick={() => handleConfigurePlayoffs(true, 'STATS_FIRST')}
+              disabled={busy}
+              className="btn-secondary border-gold/50 text-gold hover:bg-gold/15 py-2 px-4 text-xs font-bold cursor-pointer"
+            >
+              Enable Top-4 Playoffs
+            </button>
+          </div>
+        )}
+
+      {subTab === 'rounds' && arena.playoffBracket?.enabled && (
+        <div className="space-y-3">
+          <ArenaPlayoffBracket bracket={arena.playoffBracket} />
+          {arena.status !== 'ARENA_COMPLETED' &&
+            arena.status !== 'CANCELLED' &&
+            (arena.playoffBracket.stage === 'LEAGUE' || arena.playoffBracket.stage === 'TIE_BREAKER') && (
+              <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+                <span className="text-textSecondary font-semibold">Cutoff Policy:</span>
+                <select
+                  disabled={busy}
+                  value={arena.playoffBracket.tieBreakerMode || 'STATS_FIRST'}
+                  onChange={(e) =>
+                    handleConfigurePlayoffs(
+                      true,
+                      e.target.value === 'MATCH_ON_POINTS_TIE' ? 'MATCH_ON_POINTS_TIE' : 'STATS_FIRST'
+                    )
+                  }
+                  className="input-field py-1 px-2.5 text-xs"
+                >
+                  <option value="STATS_FIRST">Stats First (RD → H2H; match only if deadlocked)</option>
+                  <option value="MATCH_ON_POINTS_TIE">Sudden-Death Match on #2/#3 or #4/#5 Points+Booyahs Tie</option>
+                </select>
+              </div>
+            )}
+        </div>
+      )}
+
       {/* Generate Next Round Bar */}
       {subTab === 'rounds' && canGenerateNext && (
         <div className="glass-panel p-4 border border-emerald-500/30 bg-emerald-500/5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold text-white flex items-center gap-2">
               <Play size={15} className="text-emerald-400" />
-              Ready to Generate Round {rounds.length + 1}
+              {arena.playoffBracket?.enabled
+                ? arena.playoffBracket.stage === 'TIE_BREAKER'
+                  ? `Ready to Generate Cutoff Tie-Breaker (Round ${rounds.length + 1})`
+                  : arena.playoffBracket.stage === 'TOP4_READY'
+                  ? `Ready to Start Playoff Stage 1: #1 vs #2 & #3 vs #4 (Round ${rounds.length + 1})`
+                  : arena.playoffBracket.stage === 'STAGE_1'
+                  ? `Ready to Start Waiting Match: WT1 vs WT2 (Round ${rounds.length + 1})`
+                  : arena.playoffBracket.stage === 'STAGE_2_WAITING'
+                  ? `Ready to Start Playoff Semi-Final (Round ${rounds.length + 1})`
+                  : arena.playoffBracket.stage === 'STAGE_3_SEMI'
+                  ? `Ready to Start Grand Final (Round ${rounds.length + 1})`
+                  : `Ready to Generate Round ${rounds.length + 1}`
+                : `Ready to Generate Round ${rounds.length + 1}`}
             </h4>
             <p className="text-xs text-textSecondary">
               Uses {arena.shuffleStrategy === 'STRENGTH_BALANCED' ? 'Strength-Balanced seeding' : '500-plan seeded Fisher-Yates'} with opponent-repeat minimization.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {arena.playoffBracket?.enabled &&
+              arena.playoffBracket.hasCutoffPointsTie &&
+              (arena.playoffBracket.stage === 'LEAGUE' || arena.playoffBracket.stage === 'TIE_BREAKER') && (
+                <button
+                  onClick={() => handleGenerateRound(true)}
+                  disabled={busy}
+                  className="btn-secondary border-amber-500/40 text-amber-300 py-2 px-3.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <AlertTriangle size={14} /> Launch Cutoff Tie-Breaker Match
+                </button>
+              )}
             <input
               type="text"
               placeholder="Optional Seed (auto)"
@@ -698,7 +820,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
               onChange={(e) => setCustomSeed(e.target.value)}
               className="input-field py-1.5 px-3 text-xs w-36"
             />
-            <button onClick={handleGenerateRound} disabled={busy} className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5">
+            <button onClick={() => handleGenerateRound(false)} disabled={busy} className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5">
               <Shuffle size={14} /> Shuffle & Start Round {rounds.length + 1}
             </button>
           </div>
@@ -798,15 +920,14 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                         className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
                                           m.matchKind === 'FILLER'
                                             ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                            : m.matchKind === 'GRAND_FINAL'
+                                            ? 'bg-gold/20 text-gold border border-gold/40'
+                                            : m.matchKind === 'TIE_BREAKER'
+                                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                                             : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                                         }`}
                                       >
-                                        {m.matchKind}{' '}
-                                        {m.countsForTeamName
-                                          ? `(Counts for ${m.countsForTeamName})`
-                                          : m.matchKind === 'FILLER'
-                                          ? '(Counts for Both)'
-                                          : ''}
+                                        {formatArenaMatchKindLabel(m.matchKind, m.countsForTeamName)}
                                       </span>
                                     )}
                                   </div>
@@ -883,9 +1004,15 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                                     <span className="text-textSecondary">{res.kills}K</span>
                                                   </>
                                                 )}
-                                                <span className={`font-bold ${res.countsForStandings ? 'text-primary' : 'text-textSecondary line-through'}`}>
-                                                  {res.points} pts
-                                                </span>
+                                                {isLeagueMatchKind(m.matchKind) ? (
+                                                  <span className={`font-bold ${res.countsForStandings ? 'text-primary' : 'text-textSecondary line-through'}`}>
+                                                    {res.points} pts
+                                                  </span>
+                                                ) : (
+                                                  <span className={`font-bold ${isWinner ? 'text-gold' : 'text-textSecondary'}`}>
+                                                    {isWinner ? 'ADVANCES' : 'EXITS / WT'}
+                                                  </span>
+                                                )}
                                               </>
                                             ) : (
                                               round.status === 'IN_PROGRESS' && (
@@ -1009,7 +1136,11 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Played</th>
                   <th className="py-2.5 px-3">Booyahs</th>
-                  {arena.matchMode !== 'CLASH_SQUAD' && <th className="py-2.5 px-3">Kills</th>}
+                  {arena.matchMode === 'CLASH_SQUAD' ? (
+                    <th className="py-2.5 px-3">RD</th>
+                  ) : (
+                    <th className="py-2.5 px-3">Kills</th>
+                  )}
                   <th className="py-2.5 px-3 text-right">Points</th>
                 </tr>
               </thead>
@@ -1034,7 +1165,13 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                     </td>
                     <td className="py-2.5 px-3 text-textSecondary">{s.matchesPlayed}</td>
                     <td className="py-2.5 px-3 text-gold font-bold">{s.booyahs}</td>
-                    {arena.matchMode !== 'CLASH_SQUAD' && <td className="py-2.5 px-3 text-white">{s.kills}</td>}
+                    {arena.matchMode === 'CLASH_SQUAD' ? (
+                      <td className={`py-2.5 px-3 font-mono font-bold ${s.roundDiff > 0 ? 'text-emerald-400' : s.roundDiff < 0 ? 'text-secondary' : 'text-textSecondary'}`}>
+                        {s.roundDiff > 0 ? `+${s.roundDiff}` : s.roundDiff}
+                      </td>
+                    ) : (
+                      <td className="py-2.5 px-3 text-white">{s.kills}</td>
+                    )}
                     <td className="py-2.5 px-3 text-right font-extrabold text-primary">{s.totalPoints}</td>
                   </tr>
                 ))}
@@ -1265,11 +1402,15 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                 {[...proposal.advancingTeams, ...proposal.eliminatedTeams]
                   .filter((t) => advancingIds.has(t.arenaTeamId))
                   .map((t) => (
-                    <div key={t.arenaTeamId} className="flex items-center justify-between bg-card/80 px-2.5 py-1.5 rounded">
-                      <span>{t.teamName} ({t.totalPoints} pts)</span>
+                    <div key={t.arenaTeamId} className="flex items-center justify-between gap-2 bg-card/80 px-2.5 py-1.5 rounded">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-white">{t.teamName}</span>{' '}
+                        <span className="text-textSecondary">({t.totalPoints} pts)</span>
+                        {t.reason && <div className="text-[10px] text-emerald-300/80 truncate">{t.reason}</div>}
+                      </div>
                       <button
                         onClick={() => toggleCandidateTeam(t.arenaTeamId, false)}
-                        className="text-secondary hover:underline cursor-pointer"
+                        className="text-secondary hover:underline cursor-pointer shrink-0"
                       >
                         Eliminate
                       </button>
@@ -1281,11 +1422,15 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                 {[...proposal.advancingTeams, ...proposal.eliminatedTeams]
                   .filter((t) => eliminatedIds.has(t.arenaTeamId))
                   .map((t) => (
-                    <div key={t.arenaTeamId} className="flex items-center justify-between bg-card/80 px-2.5 py-1.5 rounded">
-                      <span>{t.teamName} ({t.totalPoints} pts)</span>
+                    <div key={t.arenaTeamId} className="flex items-center justify-between gap-2 bg-card/80 px-2.5 py-1.5 rounded">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-white">{t.teamName}</span>{' '}
+                        <span className="text-textSecondary">({t.totalPoints} pts)</span>
+                        {t.reason && <div className="text-[10px] text-secondary/80 truncate">{t.reason}</div>}
+                      </div>
                       <button
                         onClick={() => toggleCandidateTeam(t.arenaTeamId, true)}
-                        className="text-emerald-400 hover:underline cursor-pointer"
+                        className="text-emerald-400 hover:underline cursor-pointer shrink-0"
                       >
                         Advance
                       </button>

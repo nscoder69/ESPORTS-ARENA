@@ -297,7 +297,8 @@ public class ArenaScoringService {
         List<ArenaMatch> allMatches = arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arenaId);
 
         Map<UUID, ArenaMatch> verifiedMatchById = allMatches.stream()
-                .filter(m -> m.getStatus() == ArenaMatchStatus.VERIFIED && !Boolean.TRUE.equals(m.getRound().getIsDeleted()))
+                .filter(m -> m.getStatus() == ArenaMatchStatus.VERIFIED
+                        && (m.getRound() == null || !Boolean.TRUE.equals(m.getRound().getIsDeleted())))
                 .collect(Collectors.toMap(ArenaMatch::getId, m -> m));
 
         List<ArenaMatchResult> verifiedResults = verifiedMatchById.isEmpty()
@@ -361,7 +362,7 @@ public class ArenaScoringService {
             savedList.add(standingRepository.save(standing));
         }
 
-        savedList.sort(standingComparator());
+        sortStandingsWithTieBreakers(savedList, verifiedMatchById.values());
         List<ArenaStandingDto> dtos = new ArrayList<>(savedList.size());
         for (int i = 0; i < savedList.size(); i++) {
             ArenaStanding s = savedList.get(i);
@@ -384,8 +385,12 @@ public class ArenaScoringService {
             return computePerRoundStandings(arena, roundNo);
         }
 
-        List<ArenaStanding> ordered = standingRepository.findOrderedByArenaId(arenaId);
-        ordered.sort(standingComparator());
+        List<ArenaStanding> ordered = new ArrayList<>(standingRepository.findOrderedByArenaId(arenaId));
+        List<ArenaMatch> verifiedMatches = arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arenaId)
+                .stream()
+                .filter(m -> m.getStatus() == ArenaMatchStatus.VERIFIED)
+                .toList();
+        sortStandingsWithTieBreakers(ordered, verifiedMatches);
         return ordered.stream()
                 .filter(s -> !"REMAINING".equalsIgnoreCase(view)
                         || s.getArenaTeam().getStatus() != ArenaTeamStatus.ELIMINATED)
@@ -473,7 +478,8 @@ public class ArenaScoringService {
         }
 
         BigDecimal total = basePoints.add(bonus).setScale(2, RoundingMode.HALF_UP);
-        boolean counts = match.getCountsForTeam() == null || match.getCountsForTeam().getId().equals(team.getId());
+        boolean isLeague = match.getMatchKind() == null || match.getMatchKind().isLeagueMatch();
+        boolean counts = isLeague && (match.getCountsForTeam() == null || match.getCountsForTeam().getId().equals(team.getId()));
 
         ArenaMatchResult res = existingResults.getOrDefault(team.getId(), new ArenaMatchResult());
         res.setMatch(match);
@@ -629,6 +635,103 @@ public class ArenaScoringService {
                 .thenComparingInt((ArenaStanding s) -> -(s.getRoundDiff() != null ? s.getRoundDiff() : 0))
                 .thenComparingInt((ArenaStanding s) -> s.getBestLastPlacement() != null ? s.getBestLastPlacement() : 9999)
                 .thenComparing(s -> s.getArenaTeam().getCreatedAt(), Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    /**
+     * Sorts standings deterministically with Tie-Breaker Match wins and Head-to-Head bucket refinement
+     * while preserving strict weak ordering for TimSort.
+     */
+    public static void sortStandingsWithTieBreakers(List<ArenaStanding> list, Collection<ArenaMatch> verifiedMatches) {
+        if (list == null || list.size() <= 1) return;
+        list.sort(Comparator
+                .comparing((ArenaStanding s) -> s.getTotalPoints() != null ? s.getTotalPoints() : BigDecimal.ZERO, Comparator.reverseOrder())
+                .thenComparingInt((ArenaStanding s) -> -(s.getBooyahs() != null ? s.getBooyahs() : 0))
+                .thenComparingInt((ArenaStanding s) -> -(s.getKills() != null ? s.getKills() : 0)));
+
+        int start = 0;
+        while (start < list.size()) {
+            int end = start + 1;
+            while (end < list.size() && samePrimaryMetrics(list.get(start), list.get(end))) {
+                end++;
+            }
+            if (end - start > 1) {
+                List<ArenaStanding> bucket = list.subList(start, end);
+                Set<UUID> bucketIds = bucket.stream()
+                        .map(s -> s.getArenaTeam().getId())
+                        .collect(Collectors.toSet());
+                Map<UUID, Integer> tbWins = countMatchWinsWithinGroup(verifiedMatches, bucketIds, true);
+                bucket.sort(Comparator
+                        .comparingInt((ArenaStanding s) -> -tbWins.getOrDefault(s.getArenaTeam().getId(), 0))
+                        .thenComparingInt((ArenaStanding s) -> -(s.getRoundDiff() != null ? s.getRoundDiff() : 0)));
+
+                int subStart = 0;
+                while (subStart < bucket.size()) {
+                    ArenaStanding ref = bucket.get(subStart);
+                    int refTb = tbWins.getOrDefault(ref.getArenaTeam().getId(), 0);
+                    int refRd = ref.getRoundDiff() != null ? ref.getRoundDiff() : 0;
+                    int subEnd = subStart + 1;
+                    while (subEnd < bucket.size()) {
+                        ArenaStanding next = bucket.get(subEnd);
+                        int nextTb = tbWins.getOrDefault(next.getArenaTeam().getId(), 0);
+                        int nextRd = next.getRoundDiff() != null ? next.getRoundDiff() : 0;
+                        if (refTb != nextTb || refRd != nextRd) break;
+                        subEnd++;
+                    }
+                    if (subEnd - subStart > 1) {
+                        List<ArenaStanding> subBucket = bucket.subList(subStart, subEnd);
+                        Set<UUID> subIds = subBucket.stream()
+                                .map(s -> s.getArenaTeam().getId())
+                                .collect(Collectors.toSet());
+                        Map<UUID, Integer> h2hWins = countMatchWinsWithinGroup(verifiedMatches, subIds, false);
+                        subBucket.sort(Comparator
+                                .comparingInt((ArenaStanding s) -> -h2hWins.getOrDefault(s.getArenaTeam().getId(), 0))
+                                .thenComparingInt((ArenaStanding s) -> s.getBestLastPlacement() != null ? s.getBestLastPlacement() : 9999)
+                                .thenComparing(s -> s.getArenaTeam().getCreatedAt(), Comparator.nullsLast(Comparator.naturalOrder())));
+                    }
+                    subStart = subEnd;
+                }
+            }
+            start = end;
+        }
+    }
+
+    public static Map<UUID, Integer> countMatchWinsWithinGroup(
+            Collection<ArenaMatch> verifiedMatches,
+            Set<UUID> groupIds,
+            boolean tieBreakerOnly) {
+        Map<UUID, Integer> wins = new HashMap<>();
+        if (verifiedMatches == null || groupIds == null || groupIds.size() < 2) {
+            return wins;
+        }
+        for (ArenaMatch m : verifiedMatches) {
+            if (m == null || m.getStatus() != ArenaMatchStatus.VERIFIED || m.getWinner() == null) continue;
+            if (m.getTeamA() == null || m.getTeamB() == null) continue;
+            ArenaMatchKind kind = m.getMatchKind();
+            if (tieBreakerOnly) {
+                if (kind != ArenaMatchKind.TIE_BREAKER) continue;
+            } else {
+                if (kind != null && !kind.isLeagueMatch()) continue;
+                if (m.getCountsForTeam() != null && !m.getCountsForTeam().getId().equals(m.getWinner().getId())) continue;
+            }
+            UUID aId = m.getTeamA().getId();
+            UUID bId = m.getTeamB().getId();
+            UUID wId = m.getWinner().getId();
+            if (groupIds.contains(aId) && groupIds.contains(bId) && groupIds.contains(wId)) {
+                wins.merge(wId, 1, Integer::sum);
+            }
+        }
+        return wins;
+    }
+
+    public static boolean samePrimaryMetrics(ArenaStanding a, ArenaStanding b) {
+        if (a == null || b == null) return false;
+        BigDecimal ptsA = a.getTotalPoints() != null ? a.getTotalPoints() : BigDecimal.ZERO;
+        BigDecimal ptsB = b.getTotalPoints() != null ? b.getTotalPoints() : BigDecimal.ZERO;
+        int booyahA = a.getBooyahs() != null ? a.getBooyahs() : 0;
+        int booyahB = b.getBooyahs() != null ? b.getBooyahs() : 0;
+        int killsA = a.getKills() != null ? a.getKills() : 0;
+        int killsB = b.getKills() != null ? b.getKills() : 0;
+        return ptsA.compareTo(ptsB) == 0 && booyahA == booyahB && killsA == killsB;
     }
 
     private static final int CS_POINT_BASED_TARGET_ROUNDS = 8;

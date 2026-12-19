@@ -988,9 +988,45 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                 </div>
                 <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                   {advancementType === 'POINT_BASED'
-                    ? 'Odd Team Rule: 1 rotating FILLER match will be paired so the unpaired team scores without inflating the filler opponent.'
+                    ? 'Odd Team Rule: extra FILLER matches count for BOTH teams while both have quota remaining; finished teams sit out later rounds.'
                     : 'Odd Team Rule: 1 rotating CHALLENGE match will be scheduled after the Rest Gap against an unchallenged team.'}
                 </p>
+                {advancementType === 'POINT_BASED' && (
+                  <div className="p-3 rounded-xl bg-elevated/70 border border-gold/30 space-y-2.5 text-xs">
+                    <label className="flex items-center gap-2 font-bold text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(eliminationRules.playoffsEnabled)}
+                        onChange={(e) =>
+                          setEliminationRules({
+                            ...eliminationRules,
+                            playoffsEnabled: e.target.checked,
+                            tieBreakerMode: eliminationRules.tieBreakerMode || 'STATS_FIRST',
+                          })
+                        }
+                      />
+                      <span className="text-gold">Enable Top-4 Playoff Bracket after League Rounds</span>
+                    </label>
+                    <p className="text-[11px] text-textSecondary">
+                      Runs #1 vs #2 (Qualifier 1), #3 vs #4 (Eliminator), WT1 vs WT2 (loser = 4th), Semi-Final (loser = 3rd), and Grand Final.
+                    </p>
+                    {Boolean(eliminationRules.playoffsEnabled) && (
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Cutoff Tie-Breaker Policy</label>
+                        <select
+                          value={eliminationRules.tieBreakerMode || 'STATS_FIRST'}
+                          onChange={(e) =>
+                            setEliminationRules({ ...eliminationRules, tieBreakerMode: e.target.value })
+                          }
+                          className="input-field w-full text-xs"
+                        >
+                          <option value="STATS_FIRST">Stats First (Round Diff → Head-to-Head; match only if still deadlocked)</option>
+                          <option value="MATCH_ON_POINTS_TIE">Always Play Sudden-Death Match when #2/#3 or #4/#5 tie on Points + Booyahs</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

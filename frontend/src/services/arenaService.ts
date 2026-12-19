@@ -13,9 +13,34 @@ export type ArenaStatus =
 export type ArenaMatchMode = 'CLASH_SQUAD' | 'FULL_MAP';
 export type ArenaAdvancementType = 'POINT_BASED' | 'ELIMINATION';
 export type ArenaShuffleStrategy = 'RANDOM' | 'STRENGTH_BALANCED';
-export type ArenaMatchKind = 'REGULAR' | 'FILLER' | 'CHALLENGE';
+export type ArenaMatchKind =
+  | 'REGULAR'
+  | 'FILLER'
+  | 'CHALLENGE'
+  | 'TIE_BREAKER'
+  | 'QUALIFIER_1'
+  | 'ELIMINATOR'
+  | 'WAITING_PLAYOFF'
+  | 'SEMI_FINAL'
+  | 'GRAND_FINAL';
 export type ArenaMatchStatus = 'SCHEDULED' | 'RESULTS_SUBMITTED' | 'VERIFIED' | 'DISPUTED';
 export type ArenaRoundStatus = 'IN_PROGRESS' | 'COMPLETED';
+
+export const isLeagueMatchKind = (kind?: ArenaMatchKind | string): boolean =>
+  kind === 'REGULAR' || kind === 'FILLER' || kind === 'CHALLENGE';
+
+export const formatArenaMatchKindLabel = (kind?: ArenaMatchKind | string, countsForTeamName?: string | null): string => {
+  if (!kind || kind === 'REGULAR') return '';
+  if (kind === 'FILLER') return countsForTeamName ? `FILLER (Counts for ${countsForTeamName})` : 'FILLER (Counts for Both)';
+  if (kind === 'CHALLENGE') return countsForTeamName ? `CHALLENGE (Counts for ${countsForTeamName})` : 'CHALLENGE';
+  if (kind === 'TIE_BREAKER') return 'TIE BREAKER';
+  if (kind === 'QUALIFIER_1') return 'QUALIFIER 1 (1v2)';
+  if (kind === 'ELIMINATOR') return 'ELIMINATOR (3v4)';
+  if (kind === 'WAITING_PLAYOFF') return 'WAITING MATCH (WT1 vs WT2)';
+  if (kind === 'SEMI_FINAL') return 'SEMI-FINAL';
+  if (kind === 'GRAND_FINAL') return 'GRAND FINAL';
+  return kind;
+};
 
 export interface ArenaScoringConfig {
   csTargetRounds?: number;
@@ -35,7 +60,38 @@ export interface ArenaEliminationRules {
   eliminateBottomN?: number | null;
   topKPerLobby?: number | null;
   autoEliminateZeroPoints?: boolean;
+  playoffsEnabled?: boolean;
+  tieBreakerMode?: 'STATS_FIRST' | 'MATCH_ON_POINTS_TIE' | string;
   summary?: string;
+}
+
+export interface ArenaPlayoffSeedSlot {
+  seed: number;
+  arenaTeamId: string;
+  teamName: string;
+}
+
+export interface ArenaPlayoffBracketDto {
+  enabled: boolean;
+  tieBreakerMode: string;
+  stage: 'LEAGUE' | 'TIE_BREAKER' | 'TOP4_READY' | 'STAGE_1' | 'STAGE_2_WAITING' | 'STAGE_3_SEMI' | 'STAGE_4_FINAL' | 'COMPLETED' | string;
+  hasCutoffPointsTie: boolean;
+  hasUnresolvedCutoffTie: boolean;
+  cutoffTieSummary?: string | null;
+  seeds: ArenaPlayoffSeedSlot[];
+  qualifier1?: ArenaMatchDto | null;
+  eliminator?: ArenaMatchDto | null;
+  waitingMatch?: ArenaMatchDto | null;
+  semiFinal?: ArenaMatchDto | null;
+  grandFinal?: ArenaMatchDto | null;
+  wt1TeamId?: string | null;
+  wt1TeamName?: string | null;
+  wt2TeamId?: string | null;
+  wt2TeamName?: string | null;
+  thirdPlaceTeamId?: string | null;
+  thirdPlaceTeamName?: string | null;
+  fourthPlaceTeamId?: string | null;
+  fourthPlaceTeamName?: string | null;
 }
 
 export interface ArenaDto {
@@ -74,6 +130,7 @@ export interface ArenaDto {
   shuffleStrategy: ArenaShuffleStrategy;
   scoringConfig?: ArenaScoringConfig;
   eliminationRules?: ArenaEliminationRules;
+  playoffBracket?: ArenaPlayoffBracketDto | null;
   regOpenAt?: string | null;
   regCloseAt?: string | null;
   startAt?: string | null;
@@ -113,6 +170,7 @@ export interface ArenaCreateRequest {
   shuffleStrategy?: ArenaShuffleStrategy;
   scoringConfig?: ArenaScoringConfig;
   eliminationRules?: ArenaEliminationRules;
+  playoffBracket?: ArenaPlayoffBracketDto | null;
   regOpenAt?: string | null;
   regCloseAt?: string | null;
   startAt?: string | null;
@@ -459,8 +517,27 @@ export const selectArenaMode = async (
   return data;
 };
 
-export const generateNextArenaRound = async (id: string, seed?: number): Promise<ArenaRoundDto> => {
-  const { data } = await API.post(`/arenas/${id}/rounds/generate`, seed !== undefined ? { seed } : {});
+export const generateNextArenaRound = async (
+  id: string,
+  seed?: number,
+  forceTieBreaker?: boolean
+): Promise<ArenaRoundDto> => {
+  const payload: { seed?: number; forceTieBreaker?: boolean } = {};
+  if (seed !== undefined) payload.seed = seed;
+  if (forceTieBreaker) payload.forceTieBreaker = true;
+  const { data } = await API.post(`/arenas/${id}/rounds/generate`, payload);
+  return data;
+};
+
+export const configureArenaPlayoffs = async (
+  id: string,
+  playoffsEnabled: boolean,
+  tieBreakerMode: 'STATS_FIRST' | 'MATCH_ON_POINTS_TIE' = 'STATS_FIRST'
+): Promise<ArenaDto> => {
+  const { data } = await API.post(`/arenas/${id}/playoffs/configure`, {
+    playoffsEnabled,
+    tieBreakerMode,
+  });
   return data;
 };
 

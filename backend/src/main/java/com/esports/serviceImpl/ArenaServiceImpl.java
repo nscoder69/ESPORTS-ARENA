@@ -39,6 +39,7 @@ public class ArenaServiceImpl implements ArenaService {
     private final RealtimeEventPublisher realtimeEventPublisher;
     private final FileUploadService fileUploadService;
     private final ArenaAuditService auditService;
+    private final ArenaPlayoffService playoffService;
 
     @Override
     @Transactional
@@ -849,6 +850,7 @@ public class ArenaServiceImpl implements ArenaService {
                 .myTeamStatus(myStatus)
                 .myEliminatedInRound(myElimRound);
         auditService.applyPrizeAndCompletionFields(arena, teams, builder);
+        builder.playoffBracket(playoffService.buildBracketDto(arena, auditService.isAdminOrNull(userEmail)));
         return builder.build();
     }
 }

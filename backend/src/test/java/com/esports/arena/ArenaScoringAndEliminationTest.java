@@ -1,9 +1,6 @@
 package com.esports.arena;
 
-import com.esports.dto.arena.AdvancementConfirmRequest;
-import com.esports.dto.arena.ArenaMatchDto;
-import com.esports.dto.arena.ArenaScoreSubmitRequest;
-import com.esports.dto.arena.ArenaStandingDto;
+import com.esports.dto.arena.*;
 import com.esports.entity.*;
 import com.esports.repository.*;
 import com.esports.service.*;
@@ -46,6 +43,7 @@ class ArenaScoringAndEliminationTest {
 
     private ArenaAuditService auditService;
     private ArenaScoringService scoringService;
+    private ArenaPlayoffService playoffService;
     private ArenaShuffleService shuffleService;
     private ArenaEliminationService eliminationService;
     private User adminUser;
@@ -60,17 +58,19 @@ class ArenaScoringAndEliminationTest {
                 arenaRepository, arenaTeamRepository, arenaRoundRepository,
                 arenaMatchRepository, participantRepository, resultRepository,
                 standingRepository, userRepository, notificationService, realtimeEventPublisher, auditService);
+        playoffService = new ArenaPlayoffService(
+                arenaMatchRepository, arenaTeamRepository, arenaRoundRepository, standingRepository, auditService);
         shuffleService = new ArenaShuffleService(
                 arenaRepository, arenaTeamRepository, arenaRoundRepository,
                 arenaMatchRepository, participantRepository, standingRepository,
-                notificationService, realtimeEventPublisher, auditService);
+                notificationService, realtimeEventPublisher, auditService, playoffService);
         eliminationService = new ArenaEliminationService(
                 arenaRepository, arenaTeamRepository, arenaTeamMemberRepository,
                 arenaRoundRepository, arenaMatchRepository, participantRepository,
                 resultRepository, standingRepository, userRepository,
                 walletRepository, transactionRepository,
                 notificationService, realtimeEventPublisher, auditService,
-                scoringService, shuffleService, objectMapper);
+                scoringService, shuffleService, playoffService, objectMapper);
 
         Role adminRole = new Role();
         adminRole.setName("ROLE_SUPER_ADMIN");
@@ -538,5 +538,304 @@ class ArenaScoringAndEliminationTest {
         assertEquals("ROOM88", withRoom.getRoomId());
         assertEquals("PASS99", withRoom.getRoomPassword());
         assertTrue(Boolean.TRUE.equals(withRoom.getIsSchedulePublished()));
+    }
+
+    @Test
+    void playoffTieBreakerAnalysisDetectsCutoffTiesVsNonCriticalBucketTies() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+
+        ArenaTeam t1 = team(arena, "TeamX");
+        ArenaTeam t2 = team(arena, "Hunters");
+        ArenaTeam t3 = team(arena, "TmKarnataka");
+        ArenaTeam t4 = team(arena, "Bross");
+        ArenaTeam t5 = team(arena, "RoyalSquad");
+
+        List<ArenaStanding> sorted = List.of(
+                csStanding(arena, t1, "6.00", 3, 9, 1),
+                csStanding(arena, t2, "6.00", 3, 6, 2),
+                csStanding(arena, t3, "4.50", 2, 4, 3),
+                csStanding(arena, t4, "4.50", 2, 2, 4),
+                csStanding(arena, t5, "4.00", 2, 3, 5)
+        );
+
+        ArenaEliminationRules statsFirst = new ArenaEliminationRules();
+        statsFirst.setPlayoffsEnabled(true);
+        statsFirst.setTieBreakerMode("STATS_FIRST");
+
+        // Screenshot scenario: #1/#2 tied on pts and #3/#4 tied on pts, while #4 (4.5) > #5 (4.0)
+        // Both #1/#2 play Q1 together and #3/#4 play Elim together, so NO cutoff tie-breaker match needed!
+        var noCutoffTie = playoffService.analyzeCutoffTies(List.of(t1, t2, t3, t4, t5), sorted, List.of(), statsFirst, false);
+        assertFalse(noCutoffTie.isHasCutoffPointsTie());
+        assertFalse(noCutoffTie.isHasUnresolvedCutoffTie());
+        assertEquals(4, noCutoffTie.getSafeQualifiers().size());
+        assertEquals(List.of(t5), noCutoffTie.getDefiniteEliminated());
+
+        // Now make #4 & #5 share 4.5 pts & 2 booyahs with equal RD=2 and no H2H -> unresolved cutoff tie!
+        List<ArenaStanding> deadlocked45 = List.of(
+                csStanding(arena, t1, "6.00", 3, 9, 1),
+                csStanding(arena, t2, "6.00", 3, 6, 2),
+                csStanding(arena, t3, "5.00", 2, 5, 3),
+                csStanding(arena, t4, "4.50", 2, 2, 4),
+                csStanding(arena, t5, "4.50", 2, 2, 5)
+        );
+        var tieAt45 = playoffService.analyzeCutoffTies(List.of(t1, t2, t3, t4, t5), deadlocked45, List.of(), statsFirst, false);
+        assertTrue(tieAt45.isHasCutoffPointsTie());
+        assertTrue(tieAt45.isHasUnresolvedCutoffTie());
+        assertEquals(4, tieAt45.getCutoffBoundary());
+        assertEquals(1, tieAt45.getSlotsRemaining());
+        assertEquals(List.of(t4, t5), tieAt45.getTiedCandidates());
+
+        // With differing RD (+4 vs +1) at #4/#5: STATS_FIRST resolves cleanly, while MATCH_ON_POINTS_TIE triggers match
+        List<ArenaStanding> diffRd45 = List.of(
+                csStanding(arena, t1, "6.00", 3, 9, 1),
+                csStanding(arena, t2, "6.00", 3, 6, 2),
+                csStanding(arena, t3, "5.00", 2, 5, 3),
+                csStanding(arena, t4, "4.50", 2, 4, 4),
+                csStanding(arena, t5, "4.50", 2, 1, 5)
+        );
+        var resolvedByRd = playoffService.analyzeCutoffTies(List.of(t1, t2, t3, t4, t5), diffRd45, List.of(), statsFirst, false);
+        assertTrue(resolvedByRd.isHasCutoffPointsTie());
+        assertFalse(resolvedByRd.isHasUnresolvedCutoffTie());
+
+        ArenaEliminationRules forceMatchRule = new ArenaEliminationRules();
+        forceMatchRule.setPlayoffsEnabled(true);
+        forceMatchRule.setTieBreakerMode("MATCH_ON_POINTS_TIE");
+        var forcedMatch = playoffService.analyzeCutoffTies(List.of(t1, t2, t3, t4, t5), diffRd45, List.of(), forceMatchRule, false);
+        assertTrue(forcedMatch.isHasUnresolvedCutoffTie());
+        assertEquals(List.of(t4, t5), forcedMatch.getTiedCandidates());
+    }
+
+    @Test
+    void fullTop4PagePlayoffPipelineExecutesAllFiveMatchesAndDistributesExactPodiumPrizes() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setName("CS Playoff League");
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+        arena.setMatchesPerTeam(3);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+        arena.setPrizePool(new BigDecimal("1000.00"));
+        arena.setFirstPrize(new BigDecimal("600.00"));
+        arena.setSecondPrize(new BigDecimal("250.00"));
+        arena.setThirdPrize(new BigDecimal("150.00"));
+        arena.setRulesJson("{\"playoffsEnabled\":true,\"tieBreakerMode\":\"STATS_FIRST\"}");
+
+        ArenaTeam s1 = team(arena, "Seed1");
+        ArenaTeam s2 = team(arena, "Seed2");
+        ArenaTeam s3 = team(arena, "Seed3");
+        ArenaTeam s4 = team(arena, "Seed4");
+        ArenaTeam r5 = team(arena, "Out5");
+        List<ArenaTeam> allTeams = new ArrayList<>(List.of(s1, s2, s3, s4, r5));
+
+        Map<UUID, Wallet> wallets = new HashMap<>();
+        for (ArenaTeam t : allTeams) {
+            Wallet w = new Wallet();
+            w.setUser(t.getCaptain());
+            w.setBalance(BigDecimal.ZERO);
+            wallets.put(t.getCaptain().getId(), w);
+        }
+
+        List<ArenaStanding> standings = new ArrayList<>(List.of(
+                csStanding(arena, s1, "6.00", 3, 10, 1),
+                csStanding(arena, s2, "5.50", 2, 7, 2),
+                csStanding(arena, s3, "4.50", 2, 3, 3),
+                csStanding(arena, s4, "4.30", 2, 1, 4),
+                csStanding(arena, r5, "3.00", 1, -4, 5)
+        ));
+        standings.forEach(st -> st.setMatchesPlayed(3));
+
+        List<ArenaRound> rounds = new ArrayList<>();
+        ArenaRound leagueR3 = new ArenaRound();
+        leagueR3.setId(UUID.randomUUID());
+        leagueR3.setArena(arena);
+        leagueR3.setRoundNo(3);
+        leagueR3.setStatus(ArenaRoundStatus.COMPLETED);
+        rounds.add(leagueR3);
+
+        List<ArenaMatch> matches = new ArrayList<>();
+        List<ArenaMatchParticipant> participants = new ArrayList<>();
+        List<ArenaMatchResult> savedResults = new ArrayList<>();
+
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(allTeams);
+        when(arenaTeamRepository.findByArenaIdAndStatusInAndIsDeletedFalseOrderByCreatedAtAsc(eq(arena.getId()), any()))
+                .thenAnswer(inv -> {
+                    Collection<ArenaTeamStatus> statuses = inv.getArgument(1);
+                    return allTeams.stream().filter(t -> statuses.contains(t.getStatus())).toList();
+                });
+        when(arenaTeamRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(arenaRoundRepository.findByArenaIdAndIsDeletedFalseOrderByRoundNoAsc(arena.getId())).thenReturn(rounds);
+        when(arenaRoundRepository.findTopByArenaIdAndIsDeletedFalseOrderByRoundNoDesc(arena.getId()))
+                .thenAnswer(inv -> rounds.isEmpty() ? Optional.empty() : Optional.of(rounds.get(rounds.size() - 1)));
+        when(arenaRoundRepository.findByIdAndIsDeletedFalse(any())).thenAnswer(inv -> {
+            UUID rid = inv.getArgument(0);
+            return rounds.stream().filter(r -> r.getId().equals(rid)).findFirst();
+        });
+        doAnswer(inv -> {
+            ArenaRound r = inv.getArgument(0);
+            if (r.getId() == null) r.setId(UUID.randomUUID());
+            if (!rounds.contains(r)) rounds.add(r);
+            return r;
+        }).when(arenaRoundRepository).save(any());
+
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(matches);
+        when(arenaMatchRepository.findByRoundIdAndIsDeletedFalseOrderByLobbyNoAscCreatedAtAsc(any())).thenAnswer(inv -> {
+            UUID rid = inv.getArgument(0);
+            return matches.stream().filter(m -> m.getRound().getId().equals(rid)).toList();
+        });
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(any())).thenAnswer(inv -> {
+            UUID mid = inv.getArgument(0);
+            return matches.stream().filter(m -> m.getId().equals(mid)).findFirst();
+        });
+        doAnswer(inv -> {
+            ArenaMatch m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(UUID.randomUUID());
+            if (!matches.contains(m)) matches.add(m);
+            return m;
+        }).when(arenaMatchRepository).save(any());
+
+        doAnswer(inv -> {
+            ArenaMatchParticipant p = inv.getArgument(0);
+            if (p.getId() == null) p.setId(UUID.randomUUID());
+            participants.add(p);
+            return p;
+        }).when(participantRepository).save(any());
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(any())).thenAnswer(inv -> {
+            UUID mid = inv.getArgument(0);
+            return participants.stream().filter(p -> p.getMatch().getId().equals(mid)).toList();
+        });
+
+        doAnswer(inv -> {
+            ArenaMatchResult r = inv.getArgument(0);
+            if (r.getId() == null) r.setId(UUID.randomUUID());
+            savedResults.removeIf(old -> old.getMatch().getId().equals(r.getMatch().getId())
+                    && old.getArenaTeam().getId().equals(r.getArenaTeam().getId()));
+            savedResults.add(r);
+            return r;
+        }).when(resultRepository).save(any());
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(any())).thenAnswer(inv -> {
+            UUID mid = inv.getArgument(0);
+            return savedResults.stream().filter(r -> r.getMatch().getId().equals(mid)).toList();
+        });
+        when(resultRepository.findByMatchIdInAndIsDeletedFalse(any())).thenAnswer(inv -> {
+            Collection<UUID> mids = inv.getArgument(0);
+            return savedResults.stream().filter(r -> mids.contains(r.getMatch().getId())).toList();
+        });
+
+        when(standingRepository.findOrderedByArenaId(arena.getId())).thenReturn(standings);
+        when(standingRepository.findByArenaIdAndArenaTeamId(eq(arena.getId()), any())).thenAnswer(inv -> {
+            UUID tid = inv.getArgument(1);
+            return standings.stream().filter(st -> st.getArenaTeam().getId().equals(tid)).findFirst();
+        });
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletRepository.findByUserId(any())).thenAnswer(inv -> Optional.ofNullable(wallets.get(inv.getArgument(0))));
+        when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(transactionRepository.existsByPaymentReference(any())).thenReturn(false);
+
+        // Step 0: Configure playoffs on already-completed League Round 3 -> proposes Top 4 seeds & eliminates r5
+        eliminationService.configurePlayoffs(arena.getId(), true, "STATS_FIRST", adminUser.getEmail());
+        var r3Prop = eliminationService.completeRound(leagueR3.getId(), adminUser.getEmail());
+        assertEquals("TOP4_QUALIFICATION", r3Prop.getStageType());
+        assertEquals(4, r3Prop.getAdvancingTeams().size());
+        assertEquals(List.of("Out5"), r3Prop.getEliminatedTeams().stream().map(c -> c.getTeamName()).toList());
+
+        eliminationService.confirmAdvancement(leagueR3.getId(), null, adminUser.getEmail());
+        assertEquals(ArenaTeamStatus.FINALIST, s1.getStatus());
+        assertEquals(1, s1.getSeed());
+        assertEquals(ArenaTeamStatus.ELIMINATED, r5.getStatus());
+
+        // Stage 1: Qualifier 1 (s1 vs s2 -> s1 wins, s2->WT1) & Eliminator (s3 vs s4 -> s3 wins, s4->WT2)
+        ArenaRoundDto stage1 = shuffleService.generateNextRound(arena.getId(), 11L, adminUser.getEmail());
+        assertEquals(2, stage1.getMatches().size());
+        var q1Match = stage1.getMatches().get(0);
+        var elimMatch = stage1.getMatches().get(1);
+        assertEquals(ArenaMatchKind.QUALIFIER_1, q1Match.getMatchKind());
+        assertEquals(ArenaMatchKind.ELIMINATOR, elimMatch.getMatchKind());
+
+        scoringService.submitMatchResults(q1Match.getId(), twoTeamScore(s1.getId(), 8, s2.getId(), 5), adminUser.getEmail());
+        scoringService.submitMatchResults(elimMatch.getId(), twoTeamScore(s3.getId(), 8, s4.getId(), 6), adminUser.getEmail());
+        // Playoff matches must NOT count toward League standings
+        assertTrue(savedResults.stream().noneMatch(r -> Boolean.TRUE.equals(r.getCountsForStandings())));
+
+        ArenaRound round4 = rounds.get(rounds.size() - 1);
+        var p1 = eliminationService.completeRound(round4.getId(), adminUser.getEmail());
+        assertEquals("PLAYOFF_STAGE_1", p1.getStageType());
+        eliminationService.confirmAdvancement(round4.getId(), null, adminUser.getEmail());
+
+        // Stage 2: WT1 (s2) vs WT2 (s4) -> s4 wins 8-4, s2 holds 4th Place!
+        ArenaRoundDto stage2 = shuffleService.generateNextRound(arena.getId(), 22L, adminUser.getEmail());
+        assertEquals(1, stage2.getMatches().size());
+        assertEquals(ArenaMatchKind.WAITING_PLAYOFF, stage2.getMatches().get(0).getMatchKind());
+        scoringService.submitMatchResults(stage2.getMatches().get(0).getId(), twoTeamScore(s4.getId(), 8, s2.getId(), 4), adminUser.getEmail());
+
+        ArenaRound round5 = rounds.get(rounds.size() - 1);
+        var p2 = eliminationService.completeRound(round5.getId(), adminUser.getEmail());
+        assertEquals("PLAYOFF_STAGE_2", p2.getStageType());
+        assertEquals(List.of("Seed2"), p2.getEliminatedTeams().stream().map(c -> c.getTeamName()).toList());
+        eliminationService.confirmAdvancement(round5.getId(), null, adminUser.getEmail());
+        assertEquals(ArenaTeamStatus.ELIMINATED, s2.getStatus());
+
+        // Stage 3: Semi-Final: Winner(3v4 = s3) vs Winner(WT = s4) -> s4 wins 8-7, s3 holds 3rd Place!
+        ArenaRoundDto stage3 = shuffleService.generateNextRound(arena.getId(), 33L, adminUser.getEmail());
+        assertEquals(1, stage3.getMatches().size());
+        assertEquals(ArenaMatchKind.SEMI_FINAL, stage3.getMatches().get(0).getMatchKind());
+        scoringService.submitMatchResults(stage3.getMatches().get(0).getId(), twoTeamScore(s4.getId(), 8, s3.getId(), 7), adminUser.getEmail());
+
+        ArenaRound round6 = rounds.get(rounds.size() - 1);
+        var p3 = eliminationService.completeRound(round6.getId(), adminUser.getEmail());
+        assertEquals("PLAYOFF_STAGE_3", p3.getStageType());
+        assertTrue(Boolean.TRUE.equals(p3.getFinalLobbyNext()));
+        assertEquals(List.of("Seed3"), p3.getEliminatedTeams().stream().map(c -> c.getTeamName()).toList());
+        eliminationService.confirmAdvancement(round6.getId(), null, adminUser.getEmail());
+        assertEquals(s3.getId(), arena.getThirdPlaceTeamId());
+
+        // Stage 4: Grand Final: Winner(1v2 = s1) vs Winner(Semi = s4) -> s4 upsets s1 8-6!
+        ArenaRoundDto stage4 = shuffleService.generateNextRound(arena.getId(), 44L, adminUser.getEmail());
+        assertTrue(Boolean.TRUE.equals(stage4.getFinalLobby()));
+        assertEquals(1, stage4.getMatches().size());
+        assertEquals(ArenaMatchKind.GRAND_FINAL, stage4.getMatches().get(0).getMatchKind());
+        scoringService.submitMatchResults(stage4.getMatches().get(0).getId(), twoTeamScore(s4.getId(), 8, s1.getId(), 6), adminUser.getEmail());
+
+        ArenaRound round7 = rounds.get(rounds.size() - 1);
+        var p4 = eliminationService.completeRound(round7.getId(), adminUser.getEmail());
+        assertEquals("PLAYOFF_FINAL", p4.getStageType());
+        assertTrue(Boolean.TRUE.equals(p4.getArenaCompletable()));
+        assertEquals(s4.getId(), p4.getProposedChampionTeamId());
+
+        var completed = eliminationService.confirmAdvancement(round7.getId(), null, adminUser.getEmail());
+        assertEquals(ArenaStatus.ARENA_COMPLETED, completed.getStatus());
+        assertTrue(Boolean.TRUE.equals(completed.getPrizesDistributed()));
+        assertEquals("Seed4", completed.getWinnerTeamName());
+        assertEquals("Seed1", completed.getSecondPlaceTeamName());
+        assertEquals("Seed3", completed.getThirdPlaceTeamName());
+        assertEquals(new BigDecimal("600.00"), wallets.get(s4.getCaptain().getId()).getBalance());
+        assertEquals(new BigDecimal("250.00"), wallets.get(s1.getCaptain().getId()).getBalance());
+        assertEquals(new BigDecimal("150.00"), wallets.get(s3.getCaptain().getId()).getBalance());
+        assertEquals(BigDecimal.ZERO, wallets.get(s2.getCaptain().getId()).getBalance());
+        assertEquals("Seed2", completed.getPlayoffBracket().getFourthPlaceTeamName());
+    }
+
+    private ArenaStanding csStanding(Arena arena, ArenaTeam t, String pts, int booyahs, int rd, int rank) {
+        ArenaStanding s = new ArenaStanding();
+        s.setArena(arena);
+        s.setArenaTeam(t);
+        s.setTotalPoints(new BigDecimal(pts));
+        s.setBooyahs(booyahs);
+        s.setKills(0);
+        s.setRoundDiff(rd);
+        s.setMatchesPlayed(3);
+        s.setTeamRank(rank);
+        return s;
+    }
+
+    private ArenaScoreSubmitRequest twoTeamScore(UUID aId, int rA, UUID bId, int rB) {
+        ArenaScoreSubmitRequest req = new ArenaScoreSubmitRequest();
+        req.setResults(List.of(csEntry(aId, rA, false), csEntry(bId, rB, false)));
+        return req;
     }
 }
