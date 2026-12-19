@@ -1,7 +1,10 @@
 package com.esports.entity;
 
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 
@@ -37,7 +40,11 @@ public class TeamMember {
     @Embeddable
     @Getter
     @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @EqualsAndHashCode
     public static class TeamMemberId implements Serializable {
+        private static final long serialVersionUID = 1L;
         private java.util.UUID teamId;
         private java.util.UUID userId;
     }

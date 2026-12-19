@@ -32,7 +32,8 @@ public class ArenaShuffleService {
     private final ArenaAuditService auditService;
 
     /**
-     * Generates and persists the next round for an Arena under a pessimistic DB write lock
+     * Generates and persists the next round for an Arena under a pessimistic DB
+     * write lock
      * so simultaneous admin clicks cannot create duplicate rounds.
      */
     @Transactional
@@ -46,20 +47,23 @@ public class ArenaShuffleService {
         }
         if (arena.getStatus() != ArenaStatus.MODE_SELECTED && arena.getStatus() != ArenaStatus.ROUND_COMPLETED) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Rounds can only be generated from MODE_SELECTED or ROUND_COMPLETED status (current: " + arena.getStatus() + ")");
+                    "Rounds can only be generated from MODE_SELECTED or ROUND_COMPLETED status (current: "
+                            + arena.getStatus() + ")");
         }
 
         List<ArenaRound> existingRounds = arenaRoundRepository.findByArenaIdAndIsDeletedFalseOrderByRoundNoAsc(arenaId);
         boolean hasOpenRound = existingRounds.stream().anyMatch(r -> r.getStatus() == ArenaRoundStatus.IN_PROGRESS);
         if (hasOpenRound) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current round is still IN_PROGRESS. Complete it first.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Current round is still IN_PROGRESS. Complete it first.");
         }
 
         List<ArenaTeam> activeTeams = arenaTeamRepository.findByArenaIdAndStatusInAndIsDeletedFalseOrderByCreatedAtAsc(
                 arenaId, List.of(ArenaTeamStatus.ACTIVE, ArenaTeamStatus.FINALIST));
         if (activeTeams.size() < 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "At least 2 active teams are required to generate another round (active: " + activeTeams.size() + ")");
+                    "At least 2 active teams are required to generate another round (active: " + activeTeams.size()
+                            + ")");
         }
 
         int nextRoundNo = existingRounds.isEmpty() ? 1 : existingRounds.get(existingRounds.size() - 1).getRoundNo() + 1;
@@ -94,8 +98,8 @@ public class ArenaShuffleService {
                 "seed", seed,
                 "activeTeams", activeTeams.size(),
                 "matchCount", createdMatches.size(),
-                "finalLobby", round.getFinalLobby()
-        ), "Generated Round " + nextRoundNo + " (" + arena.getMatchMode() + ")");
+                "finalLobby", round.getFinalLobby()),
+                "Generated Round " + nextRoundNo + " (" + arena.getMatchMode() + ")");
 
         notifyTeamsOfRound(arena, nextRoundNo, activeTeams);
         ArenaRoundDto dto = toRoundDto(round, createdMatches);
@@ -111,7 +115,8 @@ public class ArenaShuffleService {
             for (int i = 0; i < standings.size(); i++) {
                 rankOrder.put(standings.get(i).getArenaTeam().getId(), i);
             }
-            // Pre-shuffle lightly so identical rank ties randomize deterministically with seed
+            // Pre-shuffle lightly so identical rank ties randomize deterministically with
+            // seed
             List<ArenaTeam> ranked = new ArrayList<>(activeTeams);
             Collections.shuffle(ranked, new Random(seed));
             ranked.sort(Comparator.comparingInt(t -> rankOrder.getOrDefault(t.getId(), Integer.MAX_VALUE)));
@@ -266,7 +271,8 @@ public class ArenaShuffleService {
             }
             arenaTeamRepository.save(partner);
 
-            // Challenge & filler partner plays regular match first, gets restGap cooldown before extra match
+            // Challenge & filler partner plays regular match first, gets restGap cooldown
+            // before extra match
             matches.add(saveCsMatch(
                     arena, round, lobbyNo, kind, unpairedTeam, partner, unpairedTeam, now.plusMinutes(restGap)));
         }
@@ -280,7 +286,8 @@ public class ArenaShuffleService {
             Map<UUID, Map<UUID, Integer>> metBefore,
             long baseSeed) {
 
-        if (arena.getShuffleStrategy() == ArenaShuffleStrategy.STRENGTH_BALANCED && arena.getStatus() != ArenaStatus.MODE_SELECTED) {
+        if (arena.getShuffleStrategy() == ArenaShuffleStrategy.STRENGTH_BALANCED
+                && arena.getStatus() != ArenaStatus.MODE_SELECTED) {
             // Swiss fold pairing (1 vs N/2+1, etc.) avoiding repeats where possible
             int half = pairedPool.size() / 2;
             List<ArenaTeam> topHalf = new ArrayList<>(pairedPool.subList(0, half));
@@ -298,12 +305,13 @@ public class ArenaShuffleService {
                     ArenaTeam b = bottomHalf.get(i);
                     int met = getMetCount(metBefore, a.getId(), b.getId());
                     penalty += (long) met * met * 10L;
-                    candidate.add(new ArenaTeam[]{a, b});
+                    candidate.add(new ArenaTeam[] { a, b });
                 }
                 if (penalty < bestPenalty) {
                     bestPenalty = penalty;
                     best = candidate;
-                    if (penalty == 0) break;
+                    if (penalty == 0)
+                        break;
                 }
             }
             return best != null ? best : List.of();
@@ -321,12 +329,13 @@ public class ArenaShuffleService {
                 ArenaTeam b = shuffled.get(i + 1);
                 int met = getMetCount(metBefore, a.getId(), b.getId());
                 penalty += (long) met * met * 10L;
-                candidate.add(new ArenaTeam[]{a, b});
+                candidate.add(new ArenaTeam[] { a, b });
             }
             if (penalty < bestPenalty) {
                 bestPenalty = penalty;
                 best = candidate;
-                if (penalty == 0) break;
+                if (penalty == 0)
+                    break;
             }
         }
         return best != null ? best : List.of();
@@ -349,7 +358,8 @@ public class ArenaShuffleService {
                             .thenComparingInt(t -> getMetCount(metBefore, unpairedTeam.getId(), t.getId())))
                     .orElse(candidates.get(0));
         }
-        // Elimination CHALLENGE: prioritize unchallenged teams first, then lowest challengeCount & unmet opponent
+        // Elimination CHALLENGE: prioritize unchallenged teams first, then lowest
+        // challengeCount & unmet opponent
         return candidates.stream()
                 .min(Comparator
                         .comparing(ArenaTeam::getHasBeenChallenged)
@@ -461,9 +471,11 @@ public class ArenaShuffleService {
                     notificationService.createNotification(
                             t.getCaptain(),
                             "Arena Round " + roundNo + " Live: " + arena.getName(),
-                            "Matchups for Round " + roundNo + " are out! Check My Match for your lobby and room details.");
+                            "Matchups for Round " + roundNo
+                                    + " are out! Check My Match for your lobby and room details.");
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
     }
 

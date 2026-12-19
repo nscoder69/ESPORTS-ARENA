@@ -1,9 +1,13 @@
 package com.esports.entity;
 
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import java.io.Serializable;
+import java.util.UUID;
 
 @Getter
 @Setter
@@ -36,8 +40,12 @@ public class MatchResult {
     @Embeddable
     @Getter
     @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @EqualsAndHashCode
     public static class MatchResultId implements Serializable {
-        private String matchId;
-        private String teamId;
+        private static final long serialVersionUID = 1L;
+        private UUID matchId;
+        private UUID teamId;
     }
 }

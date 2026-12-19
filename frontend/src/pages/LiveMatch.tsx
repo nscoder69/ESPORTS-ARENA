@@ -9,6 +9,7 @@ import { getRegisteredTeamsForParticipant } from '../services/tournamentService'
 import { BACKEND_URL } from '../services/api';
 
 interface ChatMessage {
+  clientKey: string;
   senderName: string;
   content: string;
   timestamp: string;
@@ -24,6 +25,7 @@ export default function LiveMatch() {
   const [stompClient, setStompClient] = useState<Client | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const nextMessageKeyRef = useRef(0);
   const userStr = localStorage.getItem('user');
   let user: any = null;
   try {
@@ -59,7 +61,12 @@ export default function LiveMatch() {
         client.subscribe(`/topic/tournament/${tournamentId}`, (message) => {
           try {
             const receivedMessage = JSON.parse(message.body);
-            setMessages((prev) => [...prev, receivedMessage]);
+            nextMessageKeyRef.current += 1;
+            const entry: ChatMessage = {
+              ...receivedMessage,
+              clientKey: `${receivedMessage.timestamp || 'msg'}-${nextMessageKeyRef.current}`,
+            };
+            setMessages((prev) => [...prev, entry]);
           } catch (parseErr) {
             console.error('Failed to parse chat message', parseErr);
           }
@@ -175,11 +182,11 @@ export default function LiveMatch() {
               Be the first to say hello!
             </div>
           ) : (
-            messages.map((msg, idx) => (
+            messages.map((msg) => (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                key={idx}
+                key={msg.clientKey}
                 className={`flex flex-col ${msg.senderName === currentUserName ? 'items-end' : 'items-start'}`}
               >
                 <div className="flex items-baseline gap-2 mb-1">

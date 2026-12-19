@@ -22,6 +22,8 @@ const API = axios.create({
   timeout: 120000, // 120s timeout to accommodate cloud host cold starts (e.g. Render spin-up)
 });
 
+const retryCounts = new WeakMap<object, number>();
+
 API.interceptors.request.use((req) => {
   const token = localStorage.getItem('token');
   if (token) {
@@ -54,11 +56,11 @@ API.interceptors.response.use(
       (error.message && error.message.toLowerCase().includes('timeout'));
 
     // Retry GET requests or /public/ping if cold-start network error / 429 / 502 / timeout occurs
-    const retryCount = config?._retryCount || 0;
+    const retryCount = config ? (retryCounts.get(config) ?? 0) : 0;
     const isPing = reqUrl.includes('/public/ping');
     const maxRetries = isPing ? 10 : 3;
     if (isTimeoutOrNetworkError && config && retryCount < maxRetries && (config.method === 'get' || isPing)) {
-      config._retryCount = retryCount + 1;
+      retryCounts.set(config, retryCount + 1);
       const delay = status === 429 ? 4000 : 3000;
       await new Promise((res) => setTimeout(res, delay));
       return API(config);
@@ -116,15 +118,17 @@ export const isColdStartError = (error: any): boolean => {
 };
 
 export const pingBackend = async (maxAttempts = 15, delayMs = 3000): Promise<boolean> => {
-  for (let i = 0; i < maxAttempts; i++) {
+  const attemptPing = async (remaining: number): Promise<boolean> => {
     try {
       await API.get('/public/ping', { timeout: 10000 });
       return true;
     } catch {
+      if (remaining <= 1) return false;
       await new Promise((res) => setTimeout(res, delayMs));
+      return attemptPing(remaining - 1);
     }
-  }
-  return false;
+  };
+  return attemptPing(maxAttempts);
 };
 
 // Trigger background server warmup ping on initial module load

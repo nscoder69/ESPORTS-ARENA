@@ -254,9 +254,11 @@ public class ArenaScoringService {
                 match.getRound().getScoringSnapshotJson() != null
                         ? match.getRound().getScoringSnapshotJson()
                         : match.getArena().getScoringConfigJson());
-        int forfeitWinRounds = csConfig.getCsTargetRounds() != null && csConfig.getCsTargetRounds() > 0
-                ? csConfig.getCsTargetRounds()
-                : 8;
+        int forfeitWinRounds = isPointBasedClashSquad(match.getArena())
+                ? CS_POINT_BASED_TARGET_ROUNDS
+                : (csConfig.getCsTargetRounds() != null && csConfig.getCsTargetRounds() > 0
+                        ? csConfig.getCsTargetRounds()
+                        : CS_POINT_BASED_TARGET_ROUNDS);
 
         List<ArenaScoreSubmitRequest.TeamScoreEntry> entries = new ArrayList<>();
         int slotPlacement = 1;
@@ -415,6 +417,12 @@ public class ArenaScoringService {
         int r1 = e1.getRoundsWon() != null ? e1.getRoundsWon() : 0;
         int r2 = e2.getRoundsWon() != null ? e2.getRoundsWon() : 0;
 
+        if (isPointBasedClashSquad(match.getArena())
+                && (r1 < 0 || r1 > CS_POINT_BASED_TARGET_ROUNDS || r2 < 0 || r2 > CS_POINT_BASED_TARGET_ROUNDS)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Clash Squad (Point Based) rounds won must be between 0 and " + CS_POINT_BASED_TARGET_ROUNDS + ".");
+        }
+
         boolean e1Wins;
         if (e1Forfeit && !e2Forfeit) {
             e1Wins = false;
@@ -455,6 +463,8 @@ public class ArenaScoringService {
             basePoints = BigDecimal.ZERO;
         } else if (isWinner) {
             basePoints = nvl(config.getCsWinPoints(), new BigDecimal("2.00"));
+        } else if (isPointBasedClashSquad(match.getArena())) {
+            basePoints = resolveCsPointBasedLossPoints(roundsWon);
         } else {
             int closeThreshold = config.getCsCloseLossMinRounds() != null ? config.getCsCloseLossMinRounds() : 3;
             basePoints = roundsWon >= closeThreshold
@@ -557,6 +567,8 @@ public class ArenaScoringService {
 
         List<UUID> matchIds = roundMatches.stream().map(ArenaMatch::getId).toList();
         List<ArenaMatchResult> results = resultRepository.findByMatchIdInAndIsDeletedFalse(matchIds);
+        Map<UUID, List<ArenaMatchResult>> resultsByMatch = results.stream()
+                .collect(Collectors.groupingBy(r -> r.getMatch().getId()));
 
         Map<UUID, ArenaStandingDto> byTeam = new HashMap<>();
         for (ArenaMatchResult r : results) {
@@ -581,6 +593,14 @@ public class ArenaScoringService {
             current.setTotalPoints(current.getTotalPoints().add(nvl(r.getPoints(), BigDecimal.ZERO)));
             current.setBooyahs(current.getBooyahs() + (Boolean.TRUE.equals(r.getIsBooyah()) ? 1 : 0));
             current.setKills(current.getKills() + (r.getKills() != null ? r.getKills() : 0));
+            if (arena.getMatchMode() == ArenaMatchMode.CLASH_SQUAD && r.getMatch() != null) {
+                int myRounds = r.getRoundsWon() != null ? r.getRoundsWon() : 0;
+                int oppRounds = resultsByMatch.getOrDefault(r.getMatch().getId(), List.of()).stream()
+                        .filter(or -> !or.getArenaTeam().getId().equals(team.getId()))
+                        .mapToInt(or -> or.getRoundsWon() != null ? or.getRoundsWon() : 0)
+                        .sum();
+                current.setRoundDiff((current.getRoundDiff() != null ? current.getRoundDiff() : 0) + (myRounds - oppRounds));
+            }
             current.setMatchesPlayed(current.getMatchesPlayed() + 1);
             if (r.getPlacement() != null && (current.getBestLastPlacement() == null || r.getPlacement() < current.getBestLastPlacement())) {
                 current.setBestLastPlacement(r.getPlacement());
@@ -593,6 +613,7 @@ public class ArenaScoringService {
                 .comparing(ArenaStandingDto::getTotalPoints, Comparator.reverseOrder())
                 .thenComparing(ArenaStandingDto::getBooyahs, Comparator.reverseOrder())
                 .thenComparing(ArenaStandingDto::getKills, Comparator.reverseOrder())
+                .thenComparing(s -> s.getRoundDiff() != null ? s.getRoundDiff() : 0, Comparator.reverseOrder())
                 .thenComparing(s -> s.getBestLastPlacement() != null ? s.getBestLastPlacement() : 9999));
         for (int i = 0; i < list.size(); i++) {
             list.get(i).setTeamRank(i + 1);
@@ -605,9 +626,27 @@ public class ArenaScoringService {
                 .comparing((ArenaStanding s) -> s.getTotalPoints() != null ? s.getTotalPoints() : BigDecimal.ZERO, Comparator.reverseOrder())
                 .thenComparingInt((ArenaStanding s) -> -(s.getBooyahs() != null ? s.getBooyahs() : 0))
                 .thenComparingInt((ArenaStanding s) -> -(s.getKills() != null ? s.getKills() : 0))
-                .thenComparingInt((ArenaStanding s) -> s.getBestLastPlacement() != null ? s.getBestLastPlacement() : 9999)
                 .thenComparingInt((ArenaStanding s) -> -(s.getRoundDiff() != null ? s.getRoundDiff() : 0))
+                .thenComparingInt((ArenaStanding s) -> s.getBestLastPlacement() != null ? s.getBestLastPlacement() : 9999)
                 .thenComparing(s -> s.getArenaTeam().getCreatedAt(), Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    private static final int CS_POINT_BASED_TARGET_ROUNDS = 8;
+
+    private boolean isPointBasedClashSquad(Arena arena) {
+        return arena != null
+                && arena.getMatchMode() == ArenaMatchMode.CLASH_SQUAD
+                && arena.getAdvancementType() == ArenaAdvancementType.POINT_BASED;
+    }
+
+    private BigDecimal resolveCsPointBasedLossPoints(int roundsWon) {
+        return switch (roundsWon) {
+            case 4 -> new BigDecimal("0.20");
+            case 5 -> new BigDecimal("0.30");
+            case 6 -> new BigDecimal("0.40");
+            case 7 -> new BigDecimal("0.50");
+            default -> BigDecimal.ZERO;
+        };
     }
 
     public ArenaStandingDto mapStandingDto(ArenaStanding s) {

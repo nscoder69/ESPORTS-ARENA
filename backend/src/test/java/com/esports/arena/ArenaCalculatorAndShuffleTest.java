@@ -188,6 +188,134 @@ class ArenaCalculatorAndShuffleTest {
         assertEquals(3, preview.getSuggestedRounds());
     }
 
+    private List<ArenaRound> setupPointBasedMultiRoundHarness(
+            Arena arena,
+            List<ArenaTeam> teams,
+            Map<UUID, Integer> playedCounts) {
+        List<ArenaRound> savedRounds = new ArrayList<>();
+        List<ArenaMatch> savedMatches = new ArrayList<>();
+        List<ArenaMatchParticipant> savedParticipants = new ArrayList<>();
+
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRoundRepository.findByArenaIdAndIsDeletedFalseOrderByRoundNoAsc(arena.getId())).thenReturn(savedRounds);
+        when(arenaTeamRepository.findByArenaIdAndStatusInAndIsDeletedFalseOrderByCreatedAtAsc(eq(arena.getId()), any()))
+                .thenReturn(teams);
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(savedMatches);
+        doAnswer(inv -> {
+            ArenaRound r = inv.getArgument(0);
+            if (r.getId() == null) r.setId(UUID.randomUUID());
+            savedRounds.add(r);
+            return r;
+        }).when(arenaRoundRepository).save(any());
+        doAnswer(inv -> {
+            ArenaMatch m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(UUID.randomUUID());
+            savedMatches.add(m);
+            return m;
+        }).when(arenaMatchRepository).save(any());
+        doAnswer(inv -> {
+            ArenaMatchParticipant p = inv.getArgument(0);
+            if (p.getId() == null) p.setId(UUID.randomUUID());
+            savedParticipants.add(p);
+            return p;
+        }).when(participantRepository).save(any());
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(any())).thenAnswer(inv -> {
+            UUID mid = inv.getArgument(0);
+            return savedParticipants.stream().filter(p -> p.getMatch().getId().equals(mid)).toList();
+        });
+        when(standingRepository.findOrderedByArenaId(arena.getId())).thenAnswer(inv -> teams.stream().map(t -> {
+            ArenaStanding s = new ArenaStanding();
+            s.setArena(arena);
+            s.setArenaTeam(t);
+            s.setMatchesPlayed(playedCounts.getOrDefault(t.getId(), 0));
+            return s;
+        }).toList());
+        return savedRounds;
+    }
+
+    private void recordCountingMatches(ArenaRoundDto roundDto, Map<UUID, Integer> playedCounts) {
+        for (var m : roundDto.getMatches()) {
+            for (var p : m.getParticipants()) {
+                if (m.getCountsForTeamId() == null || m.getCountsForTeamId().equals(p.getArenaTeamId())) {
+                    playedCounts.merge(p.getArenaTeamId(), 1, Integer::sum);
+                }
+            }
+        }
+    }
+
+    @Test
+    void pointBasedCsFillerCountsForBothAndTracksPerTeamQuotaAcrossRounds() {
+        Arena arena = buildArena(ArenaMatchMode.CLASH_SQUAD, ArenaAdvancementType.POINT_BASED, 2);
+        arena.setMatchesPerTeam(3);
+        List<ArenaTeam> teams = buildTeams(arena, 7);
+
+        Map<UUID, Integer> playedCounts = new HashMap<>();
+        teams.forEach(t -> playedCounts.put(t.getId(), 0));
+        List<ArenaRound> savedRounds = setupPointBasedMultiRoundHarness(arena, teams, playedCounts);
+
+        // Round 1: 7 teams -> 3 REGULAR + 1 FILLER (countsForTeam == null -> BOTH count -> partner reaches 2/3!)
+        ArenaRoundDto r1 = shuffleService.generateNextRound(arena.getId(), 101L, adminUser.getEmail());
+        assertEquals(4, r1.getMatches().size());
+        var r1Filler = r1.getMatches().stream().filter(m -> m.getMatchKind() == ArenaMatchKind.FILLER).findFirst().orElseThrow();
+        assertNull(r1Filler.getCountsForTeamId(), "R1 filler partner has >= 2 left, so filler must count for BOTH teams");
+
+        recordCountingMatches(r1, playedCounts);
+        assertEquals(1L, playedCounts.values().stream().filter(c -> c == 2).count());
+        assertEquals(6L, playedCounts.values().stream().filter(c -> c == 1).count());
+        savedRounds.get(0).setStatus(ArenaRoundStatus.COMPLETED);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+
+        // Round 2: 7 needing -> 3 REGULAR + 1 FILLER (countsForTeam == null -> R1 partner reaches 3/3, R2 partner reaches 3/3)
+        ArenaRoundDto r2 = shuffleService.generateNextRound(arena.getId(), 202L, adminUser.getEmail());
+        assertEquals(4, r2.getMatches().size());
+        var r2Filler = r2.getMatches().stream().filter(m -> m.getMatchKind() == ArenaMatchKind.FILLER).findFirst().orElseThrow();
+        assertNull(r2Filler.getCountsForTeamId(), "R2 still has partners with >= 2 quota remaining");
+        recordCountingMatches(r2, playedCounts);
+        assertEquals(2L, playedCounts.values().stream().filter(c -> c == 3).count());
+        assertEquals(5L, playedCounts.values().stream().filter(c -> c == 2).count());
+        savedRounds.get(1).setStatus(ArenaRoundStatus.COMPLETED);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+
+        // Round 3: 2 teams already at 3/3 sit out Regulars; 5 remaining teams play 2 REGULAR + 1 single-sided volunteer FILLER
+        ArenaRoundDto r3 = shuffleService.generateNextRound(arena.getId(), 303L, adminUser.getEmail());
+        assertEquals(3, r3.getMatches().size());
+        var r3Filler = r3.getMatches().stream().filter(m -> m.getMatchKind() == ArenaMatchKind.FILLER).findFirst().orElseThrow();
+        assertNotNull(r3Filler.getCountsForTeamId(), "Final 21st slot uses single-sided volunteer so nobody exceeds 3 matches");
+        recordCountingMatches(r3, playedCounts);
+        assertTrue(playedCounts.values().stream().allMatch(c -> c == 3), "Every team finishes with exact quota = 3 matches");
+
+        // Round 4 rejected once all teams completed quota
+        savedRounds.get(2).setStatus(ArenaRoundStatus.COMPLETED);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+        assertThrows(ResponseStatusException.class,
+                () -> shuffleService.generateNextRound(arena.getId(), 404L, adminUser.getEmail()));
+    }
+
+    @Test
+    void pointBasedCsOddTeamsWithEvenMatchesPerTeamSkipsFinishedTeamInRound2() {
+        Arena arena = buildArena(ArenaMatchMode.CLASH_SQUAD, ArenaAdvancementType.POINT_BASED, 2);
+        arena.setMatchesPerTeam(2);
+        List<ArenaTeam> teams = buildTeams(arena, 7);
+
+        Map<UUID, Integer> playedCounts = new HashMap<>();
+        teams.forEach(t -> playedCounts.put(t.getId(), 0));
+        List<ArenaRound> savedRounds = setupPointBasedMultiRoundHarness(arena, teams, playedCounts);
+
+        ArenaRoundDto r1 = shuffleService.generateNextRound(arena.getId(), 555L, adminUser.getEmail());
+        assertEquals(4, r1.getMatches().size());
+        assertTrue(r1.getMatches().stream().allMatch(m -> m.getCountsForTeamId() == null));
+        recordCountingMatches(r1, playedCounts);
+        assertEquals(1L, playedCounts.values().stream().filter(c -> c == 2).count());
+
+        savedRounds.get(0).setStatus(ArenaRoundStatus.COMPLETED);
+        arena.setStatus(ArenaStatus.ROUND_COMPLETED);
+
+        // Round 2: Only 6 teams still need 1 match -> 3 REGULAR matches, ZERO fillers needed!
+        ArenaRoundDto r2 = shuffleService.generateNextRound(arena.getId(), 666L, adminUser.getEmail());
+        assertEquals(3, r2.getMatches().size());
+        assertTrue(r2.getMatches().stream().allMatch(m -> m.getMatchKind() == ArenaMatchKind.REGULAR));
+    }
+
     @Test
     void generateNextRoundRejectsDuplicateGenerationWhileInProgress() {
         Arena arena = buildArena(ArenaMatchMode.FULL_MAP, ArenaAdvancementType.ELIMINATION, 13);

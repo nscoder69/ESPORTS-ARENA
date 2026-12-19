@@ -577,6 +577,7 @@ public class ArenaServiceImpl implements ArenaService {
         ArenaScoringConfig scoring = req.getScoringConfig() != null
                 ? req.getScoringConfig()
                 : auditService.parseScoringConfig(arena.getScoringConfigJson());
+        scoring.normalizeForFormat(arena.getMatchMode(), arena.getAdvancementType());
         arena.setScoringConfigJson(auditService.toJson(scoring));
 
         ArenaEliminationRules rules = req.getEliminationRules() != null

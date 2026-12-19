@@ -345,7 +345,10 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
         totalRounds: advancementType === 'POINT_BASED' && totalRounds ? Number(totalRounds) : null,
         restGapMinutes: Number(restGapMinutes || 10),
         shuffleStrategy,
-        scoringConfig,
+        scoringConfig:
+          matchMode === 'CLASH_SQUAD' && advancementType === 'POINT_BASED'
+            ? { ...scoringConfig, csTargetRounds: 8 }
+            : scoringConfig,
         eliminationRules,
         regCloseAt: regCloseAt ? (regCloseAt.length === 16 ? `${regCloseAt}:00` : regCloseAt) : null,
         startAt: startAt ? (startAt.length === 16 ? `${startAt}:00` : startAt) : null,
@@ -991,71 +994,129 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
               </div>
             )}
 
-            {/* CLASH SQUAD RULE 2: CS Scoring & Tie Decider */}
+            {/* CLASH SQUAD RULE 2: CS Scoring */}
             {matchMode === 'CLASH_SQUAD' && ruleSubStep === 2 && (
               <div className="glass-panel p-4 border border-borderColor space-y-3">
                 <h5 className="font-bold text-white text-sm">Rule 2 — Clash Squad Scoring Rules</h5>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">Match Rounds Target</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={15}
-                      value={scoringConfig.csTargetRounds ?? 8}
-                      onChange={(e) =>
-                        setScoringConfig({ ...scoringConfig, csTargetRounds: Number(e.target.value || 8) })
-                      }
-                      className="input-field w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">Match Win Points</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={scoringConfig.csWinPoints}
-                      onChange={(e) => setScoringConfig({ ...scoringConfig, csWinPoints: Number(e.target.value || 0) })}
-                      className="input-field w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">Close Loss Points</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={scoringConfig.csCloseLossPoints}
-                      onChange={(e) => setScoringConfig({ ...scoringConfig, csCloseLossPoints: Number(e.target.value || 0) })}
-                      className="input-field w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">Close Loss Min Rounds Won</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={14}
-                      value={scoringConfig.csCloseLossMinRounds}
-                      onChange={(e) =>
-                        setScoringConfig({ ...scoringConfig, csCloseLossMinRounds: Number(e.target.value || 3) })
-                      }
-                      className="input-field w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-textSecondary font-bold block mb-1">Standard Loss Points</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={scoringConfig.csLossPoints}
-                      onChange={(e) => setScoringConfig({ ...scoringConfig, csLossPoints: Number(e.target.value || 0) })}
-                      className="input-field w-full"
-                    />
-                  </div>
-                </div>
-                <p className="text-[11px] text-textSecondary">
-                  Works cleanly for 8-round or custom CS matches. Match winner is determined directly by higher Rounds Won.
-                </p>
+                {advancementType === 'POINT_BASED' ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Match Rounds Target</label>
+                        <div className="input-field w-full bg-elevated/70 text-white font-bold flex items-center justify-between cursor-default">
+                          <span>8 Rounds</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-primary/20 text-primary uppercase">Fixed</span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Match Win Points (Admin Choice)</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          value={scoringConfig.csWinPoints}
+                          onChange={(e) => setScoringConfig({ ...scoringConfig, csWinPoints: Number(e.target.value || 0) })}
+                          className="input-field w-full"
+                        />
+                      </div>
+                    </div>
+                    <div className="bg-surfaceHighlight/70 border border-borderColor/70 rounded-xl p-3 space-y-2">
+                      <div className="text-[11px] font-bold text-white">
+                        Fixed Loss Points Scale (Point Based)
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                          <span className="text-textSecondary">0–3 Wins</span>
+                          <strong className="text-white">0 pts</strong>
+                        </div>
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                          <span className="text-textSecondary">4 Wins</span>
+                          <strong className="text-primary">0.2 pts</strong>
+                        </div>
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                          <span className="text-textSecondary">5 Wins</span>
+                          <strong className="text-primary">0.3 pts</strong>
+                        </div>
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                          <span className="text-textSecondary">6 Wins</span>
+                          <strong className="text-primary">0.4 pts</strong>
+                        </div>
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between sm:col-span-2">
+                          <span className="text-textSecondary">7 Wins</span>
+                          <strong className="text-gold">0.5 pts</strong>
+                        </div>
+                        <div className="bg-elevated/80 border border-borderColor/60 rounded-lg px-2.5 py-1.5 flex items-center justify-between sm:col-span-2">
+                          <span className="text-textSecondary">Win (8 Rounds)</span>
+                          <strong className="text-emerald-400">{scoringConfig.csWinPoints} pts</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Match Rounds Target</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={15}
+                          value={scoringConfig.csTargetRounds ?? 8}
+                          onChange={(e) =>
+                            setScoringConfig({ ...scoringConfig, csTargetRounds: Number(e.target.value || 8) })
+                          }
+                          className="input-field w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Match Win Points</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={scoringConfig.csWinPoints}
+                          onChange={(e) => setScoringConfig({ ...scoringConfig, csWinPoints: Number(e.target.value || 0) })}
+                          className="input-field w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Close Loss Points</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={scoringConfig.csCloseLossPoints}
+                          onChange={(e) => setScoringConfig({ ...scoringConfig, csCloseLossPoints: Number(e.target.value || 0) })}
+                          className="input-field w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Close Loss Min Rounds Won</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={14}
+                          value={scoringConfig.csCloseLossMinRounds}
+                          onChange={(e) =>
+                            setScoringConfig({ ...scoringConfig, csCloseLossMinRounds: Number(e.target.value || 3) })
+                          }
+                          className="input-field w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-textSecondary font-bold block mb-1">Standard Loss Points</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={scoringConfig.csLossPoints}
+                          onChange={(e) => setScoringConfig({ ...scoringConfig, csLossPoints: Number(e.target.value || 0) })}
+                          className="input-field w-full"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-textSecondary">
+                      Works cleanly for 8-round or custom CS matches. Match winner is determined directly by higher Rounds Won.
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
@@ -1121,7 +1182,17 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                     )}
                     {matchMode === 'FULL_MAP' && <span>Lobby: <strong className="text-white">{lobbySize} teams</strong></span>}
                     {matchMode === 'CLASH_SQUAD' && (
-                      <span>CS Win: <strong className="text-primary">{scoringConfig.csWinPoints} pts</strong></span>
+                      <span>
+                        {advancementType === 'POINT_BASED' ? (
+                          <>
+                            CS 8R (Fixed) • Win: <strong className="text-primary">{scoringConfig.csWinPoints} pts</strong> • Loss: 4–7R (0.2–0.5)
+                          </>
+                        ) : (
+                          <>
+                            CS Win: <strong className="text-primary">{scoringConfig.csWinPoints} pts</strong>
+                          </>
+                        )}
+                      </span>
                     )}
                   </div>
                 </div>

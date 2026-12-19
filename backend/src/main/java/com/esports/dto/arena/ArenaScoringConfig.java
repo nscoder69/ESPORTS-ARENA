@@ -1,5 +1,7 @@
 package com.esports.dto.arena;
 
+import com.esports.entity.ArenaAdvancementType;
+import com.esports.entity.ArenaMatchMode;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 
@@ -43,5 +45,11 @@ public class ArenaScoringConfig {
 
     public static ArenaScoringConfig defaults() {
         return new ArenaScoringConfig();
+    }
+
+    public void normalizeForFormat(ArenaMatchMode mode, ArenaAdvancementType advancementType) {
+        if (mode == ArenaMatchMode.CLASH_SQUAD && advancementType == ArenaAdvancementType.POINT_BASED) {
+            this.csTargetRounds = 8;
+        }
     }
 }

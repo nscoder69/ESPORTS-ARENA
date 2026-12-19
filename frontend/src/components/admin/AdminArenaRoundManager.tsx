@@ -156,7 +156,10 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
         totalRounds: wizardAdv === 'POINT_BASED' && wizardTotalRounds ? Number(wizardTotalRounds) : null,
         restGapMinutes: wizardRestGap,
         shuffleStrategy: wizardStrategy,
-        scoringConfig: wizardScoring,
+        scoringConfig:
+          wizardMode === 'CLASH_SQUAD' && wizardAdv === 'POINT_BASED'
+            ? { ...wizardScoring, csTargetRounds: 8 }
+            : wizardScoring,
         eliminationRules: wizardRules,
       });
       await onRefreshArena();
@@ -241,6 +244,14 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
       Number(scoreRows[0].roundsWon || 0) === Number(scoreRows[1].roundsWon || 0)
     ) {
       alert('Rounds Won cannot be equal in Clash Squad. Enter the higher Rounds Won for the winning team.');
+      return;
+    }
+    if (
+      arena.matchMode === 'CLASH_SQUAD' &&
+      arena.advancementType === 'POINT_BASED' &&
+      scoreRows.some((r) => !r.isForfeit && (Number(r.roundsWon || 0) < 0 || Number(r.roundsWon || 0) > 8))
+    ) {
+      alert('Clash Squad (Point Based) rounds won must be between 0 and 8.');
       return;
     }
     setBusy(true);
@@ -584,29 +595,44 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
 
             {wizardMode === 'CLASH_SQUAD' && (
               <>
-                <div>
-                  <label className="text-textSecondary font-bold block mb-1">CS Win / Close Loss Pts</label>
-                  <div className="flex gap-1.5">
+                {wizardAdv === 'POINT_BASED' ? (
+                  <div>
+                    <label className="text-textSecondary font-bold block mb-1">CS Win Points (8R Fixed)</label>
                     <input
                       type="number"
                       step="0.5"
+                      min={0}
                       value={wizardScoring.csWinPoints}
                       onChange={(e) => setWizardScoring({ ...wizardScoring, csWinPoints: Number(e.target.value) })}
-                      className="input-field py-2 text-xs w-1/2"
-                      title="Win Points"
-                    />
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={wizardScoring.csCloseLossPoints}
-                      onChange={(e) =>
-                        setWizardScoring({ ...wizardScoring, csCloseLossPoints: Number(e.target.value) })
-                      }
-                      className="input-field py-2 text-xs w-1/2"
-                      title={`Close loss (>=${wizardScoring.csCloseLossMinRounds} rounds) points`}
+                      className="input-field py-2 text-xs w-full"
+                      title="Win Points (Loss: 0-3R=0, 4R=0.2, 5R=0.3, 6R=0.4, 7R=0.5)"
                     />
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <label className="text-textSecondary font-bold block mb-1">CS Win / Close Loss Pts</label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={wizardScoring.csWinPoints}
+                        onChange={(e) => setWizardScoring({ ...wizardScoring, csWinPoints: Number(e.target.value) })}
+                        className="input-field py-2 text-xs w-1/2"
+                        title="Win Points"
+                      />
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={wizardScoring.csCloseLossPoints}
+                        onChange={(e) =>
+                          setWizardScoring({ ...wizardScoring, csCloseLossPoints: Number(e.target.value) })
+                        }
+                        className="input-field py-2 text-xs w-1/2"
+                        title={`Close loss (>=${wizardScoring.csCloseLossMinRounds} rounds) points`}
+                      />
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -634,8 +660,8 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
               </div>
               {preview.warnings.length > 0 && (
                 <div className="space-y-1 pt-2 border-t border-borderColor/60">
-                  {preview.warnings.map((w, idx) => (
-                    <p key={idx} className="text-[11px] text-amber-400 flex items-center gap-1.5">
+                  {preview.warnings.map((w) => (
+                    <p key={w} className="text-[11px] text-amber-400 flex items-center gap-1.5">
                       <AlertTriangle size={12} className="shrink-0" /> {w}
                     </p>
                   ))}
@@ -775,7 +801,12 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                             : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                                         }`}
                                       >
-                                        {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
+                                        {m.matchKind}{' '}
+                                        {m.countsForTeamName
+                                          ? `(Counts for ${m.countsForTeamName})`
+                                          : m.matchKind === 'FILLER'
+                                          ? '(Counts for Both)'
+                                          : ''}
                                       </span>
                                     )}
                                   </div>
@@ -1108,9 +1139,16 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="glass-panel max-w-2xl w-full p-6 space-y-4 border border-primary/40 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-white">
-                Enter Match Results — Round {scoreMatch.roundNo} Lobby #{scoreMatch.lobbyNo}
-              </h4>
+              <div>
+                <h4 className="font-bold text-white">
+                  Enter Match Results — Round {scoreMatch.roundNo} Lobby #{scoreMatch.lobbyNo}
+                </h4>
+                {arena.matchMode === 'CLASH_SQUAD' && arena.advancementType === 'POINT_BASED' && (
+                  <p className="text-[11px] text-textSecondary mt-0.5">
+                    Target: 8 Rounds • Win: {arena.scoringConfig?.csWinPoints ?? 2} pts • Loss: 0–3R→0, 4R→0.2, 5R→0.3, 6R→0.4, 7R→0.5 pts
+                  </p>
+                )}
+              </div>
               <button onClick={() => setScoreMatch(null)} className="text-textSecondary hover:text-white cursor-pointer">
                 <X size={18} />
               </button>
@@ -1127,7 +1165,7 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                       <input
                         type="number"
                         min={0}
-                        max={15}
+                        max={arena.advancementType === 'POINT_BASED' ? 8 : 15}
                         value={row.roundsWon}
                         onChange={(e) => {
                           const next = [...scoreRows];

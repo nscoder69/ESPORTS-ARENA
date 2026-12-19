@@ -294,7 +294,9 @@ export default function AdminArenasTab() {
                     <div>
                       <span className="text-[10px] uppercase text-textSecondary block">CS Target & Scoring</span>
                       <strong className="text-white">
-                        {selectedArena.scoringConfig?.csTargetRounds ?? 8}R • W:{selectedArena.scoringConfig?.csWinPoints ?? 2} / CL:{selectedArena.scoringConfig?.csCloseLossPoints ?? 0.5}
+                        {selectedArena.advancementType === 'POINT_BASED'
+                          ? `8R (Fixed) • Win: ${selectedArena.scoringConfig?.csWinPoints ?? 2} • Loss: 4R=0.2, 5R=0.3, 6R=0.4, 7R=0.5`
+                          : `${selectedArena.scoringConfig?.csTargetRounds ?? 8}R • W:${selectedArena.scoringConfig?.csWinPoints ?? 2} / CL:${selectedArena.scoringConfig?.csCloseLossPoints ?? 0.5}`}
                       </strong>
                     </div>
                     <div>

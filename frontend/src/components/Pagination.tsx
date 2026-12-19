@@ -57,7 +57,7 @@ export default function Pagination({
 
         {pageNumbers.map((item, idx) =>
           item === 'ellipsis' ? (
-            <span key={`e-${idx}`} className="px-1.5 text-textSecondary">
+            <span key={idx < pageNumbers.length / 2 ? 'ellipsis-left' : 'ellipsis-right'} className="px-1.5 text-textSecondary">
               …
             </span>
           ) : (

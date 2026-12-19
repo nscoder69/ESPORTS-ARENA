@@ -660,8 +660,19 @@ export default function ArenaDetail() {
                           {m.participants.length} Teams
                         </span>
                         {m.matchKind !== 'REGULAR' && (
-                          <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-xs font-bold">
-                            {m.matchKind} {m.countsForTeamName ? `(Counts for ${m.countsForTeamName})` : ''}
+                          <span
+                            className={`px-2 py-0.5 rounded text-xs font-bold ${
+                              m.matchKind === 'FILLER'
+                                ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                            }`}
+                          >
+                            {m.matchKind}{' '}
+                            {m.countsForTeamName
+                              ? `(Counts for ${m.countsForTeamName})`
+                              : m.matchKind === 'FILLER'
+                              ? '(Counts for Both)'
+                              : ''}
                           </span>
                         )}
                       </div>
@@ -904,7 +915,18 @@ export default function ArenaDetail() {
                         <div key={m.id} className="bg-surfaceHighlight/60 border border-borderColor/60 rounded-lg p-3 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="font-bold text-white">Lobby #{m.lobbyNo} ({m.matchKind})</span>
+                              <span className="font-bold text-white">
+                                Lobby #{m.lobbyNo}
+                                {m.matchKind !== 'REGULAR'
+                                  ? ` (${
+                                      m.matchKind === 'FILLER'
+                                        ? m.countsForTeamName
+                                          ? `FILLER • Counts for ${m.countsForTeamName}`
+                                          : 'FILLER • Both Count'
+                                        : m.matchKind
+                                    })`
+                                  : ''}
+                              </span>
                               <span className="px-1.5 py-0.5 rounded bg-elevated border border-borderColor/60 text-[10px] text-textSecondary">
                                 {m.participants.length} Teams
                               </span>

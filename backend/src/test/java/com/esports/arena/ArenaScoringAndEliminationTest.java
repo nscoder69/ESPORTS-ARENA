@@ -133,15 +133,79 @@ class ArenaScoringAndEliminationTest {
         assertThrows(ResponseStatusException.class,
                 () -> scoringService.submitMatchResults(match.getId(), badReq, adminUser.getEmail()));
 
-        // Higher Rounds Won wins cleanly: 8-3 gives winner=2.00, close-loss (>=3 rounds)=0.50
-        ArenaScoreSubmitRequest validReq = new ArenaScoreSubmitRequest();
-        validReq.setResults(List.of(csEntry(teamA.getId(), 8, false), csEntry(teamB.getId(), 3, false)));
-        ArenaMatchDto dto = scoringService.submitMatchResults(match.getId(), validReq, adminUser.getEmail());
+        // Over target 8 rounds (>8) throws 400 in Clash Squad Point-Based
+        ArenaScoreSubmitRequest overCapReq = new ArenaScoreSubmitRequest();
+        overCapReq.setResults(List.of(csEntry(teamA.getId(), 9, false), csEntry(teamB.getId(), 5, false)));
+        assertThrows(ResponseStatusException.class,
+                () -> scoringService.submitMatchResults(match.getId(), overCapReq, adminUser.getEmail()));
 
-        assertEquals(teamA.getId(), dto.getWinnerId());
-        ArenaMatchResult resA = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamA.getId())).findFirst().orElseThrow();
+        // Admin-configured win points + fixed Point-Based loss table (0..3 -> 0, 4 -> 0.2, 5 -> 0.3, 6 -> 0.4, 7 -> 0.5)
+        arena.setScoringConfigJson("{\"csTargetRounds\":8,\"csWinPoints\":3.00,\"csCloseLossPoints\":1.00,\"csCloseLossMinRounds\":2,\"csLossPoints\":0.10}");
+        int[] loserRounds = {0, 1, 2, 3, 4, 5, 6, 7};
+        String[] expectedLossPts = {"0.00", "0.00", "0.00", "0.00", "0.20", "0.30", "0.40", "0.50"};
+        for (int i = 0; i < loserRounds.length; i++) {
+            savedResults.clear();
+            ArenaScoreSubmitRequest req = new ArenaScoreSubmitRequest();
+            req.setResults(List.of(csEntry(teamA.getId(), 8, false), csEntry(teamB.getId(), loserRounds[i], false)));
+            ArenaMatchDto dto = scoringService.submitMatchResults(match.getId(), req, adminUser.getEmail());
+            assertEquals(teamA.getId(), dto.getWinnerId());
+
+            ArenaMatchResult resA = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamA.getId())).findFirst().orElseThrow();
+            ArenaMatchResult resB = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamB.getId())).findFirst().orElseThrow();
+            assertEquals(new BigDecimal("3.00"), resA.getPoints());
+            assertEquals(new BigDecimal(expectedLossPts[i]), resB.getPoints());
+        }
+    }
+
+    @Test
+    void clashSquadEliminationPreservesConfigurableLossPoints() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.ELIMINATION);
+        arena.setScoringConfigJson("{\"csWinPoints\":2.00,\"csCloseLossPoints\":0.50,\"csCloseLossMinRounds\":3,\"csLossPoints\":0.00}");
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setArena(arena);
+        round.setRoundNo(1);
+        round.setStatus(ArenaRoundStatus.IN_PROGRESS);
+
+        ArenaTeam teamA = team(arena, "ElimA");
+        ArenaTeam teamB = team(arena, "ElimB");
+
+        ArenaMatch match = new ArenaMatch();
+        match.setId(UUID.randomUUID());
+        match.setArena(arena);
+        match.setRound(round);
+        match.setMatchKind(ArenaMatchKind.REGULAR);
+        match.setTeamA(teamA);
+        match.setTeamB(teamB);
+
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(match.getId())).thenReturn(Optional.of(match));
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(match.getId())).thenReturn(
+                List.of(participant(match, teamA, 1), participant(match, teamB, 2)));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(teamA, teamB));
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId())).thenReturn(List.of(match));
+
+        List<ArenaMatchResult> savedResults = new ArrayList<>();
+        when(resultRepository.save(any())).thenAnswer(inv -> {
+            ArenaMatchResult r = inv.getArgument(0);
+            savedResults.add(r);
+            return r;
+        });
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(match.getId())).thenReturn(List.of());
+        when(resultRepository.findByMatchIdInAndIsDeletedFalse(any())).thenAnswer(inv -> savedResults);
+        when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ArenaScoreSubmitRequest req = new ArenaScoreSubmitRequest();
+        req.setResults(List.of(csEntry(teamA.getId(), 8, false), csEntry(teamB.getId(), 3, false)));
+        scoringService.submitMatchResults(match.getId(), req, adminUser.getEmail());
+
         ArenaMatchResult resB = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(teamB.getId())).findFirst().orElseThrow();
-        assertEquals(new BigDecimal("2.00"), resA.getPoints());
         assertEquals(new BigDecimal("0.50"), resB.getPoints());
     }
 
@@ -191,9 +255,9 @@ class ArenaScoringAndEliminationTest {
         when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        // Filler partner wins 4-2 exhibition -> partner still must NOT gain standings points!
+        // Filler partner wins 8-2 exhibition -> partner still must NOT gain standings points!
         ArenaScoreSubmitRequest req = new ArenaScoreSubmitRequest();
-        req.setResults(List.of(csEntry(unpaired.getId(), 2, false), csEntry(fillerPartner.getId(), 4, false)));
+        req.setResults(List.of(csEntry(unpaired.getId(), 2, false), csEntry(fillerPartner.getId(), 8, false)));
         scoringService.submitMatchResults(fillerMatch.getId(), req, adminUser.getEmail());
 
         ArenaMatchResult unpairedRes = savedResults.stream().filter(r -> r.getArenaTeam().getId().equals(unpaired.getId())).findFirst().orElseThrow();
@@ -205,6 +269,81 @@ class ArenaScoringAndEliminationTest {
         ArenaStandingDto partnerStanding = standings.stream().filter(s -> s.getArenaTeamId().equals(fillerPartner.getId())).findFirst().orElseThrow();
         assertEquals(0, partnerStanding.getMatchesPlayed());
         assertEquals(new BigDecimal("0.00"), partnerStanding.getTotalPoints());
+    }
+
+    @Test
+    void dualCountingFillerCountsForBothTeamsAndTracksMatchesPlayed() {
+        Arena arena = new Arena();
+        arena.setId(UUID.randomUUID());
+        arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
+        arena.setAdvancementType(ArenaAdvancementType.POINT_BASED);
+
+        ArenaRound round = new ArenaRound();
+        round.setId(UUID.randomUUID());
+        round.setArena(arena);
+        round.setRoundNo(1);
+        round.setStatus(ArenaRoundStatus.IN_PROGRESS);
+
+        ArenaTeam bross = team(arena, "Bross");
+        ArenaTeam teamAlpha = team(arena, "Team Alpha");
+        ArenaTeam teamBravo = team(arena, "Team Bravo");
+
+        ArenaMatch regularMatch = new ArenaMatch();
+        regularMatch.setId(UUID.randomUUID());
+        regularMatch.setArena(arena);
+        regularMatch.setRound(round);
+        regularMatch.setMatchKind(ArenaMatchKind.REGULAR);
+        regularMatch.setTeamA(teamAlpha);
+        regularMatch.setTeamB(teamBravo);
+
+        ArenaMatch dualFiller = new ArenaMatch();
+        dualFiller.setId(UUID.randomUUID());
+        dualFiller.setArena(arena);
+        dualFiller.setRound(round);
+        dualFiller.setMatchKind(ArenaMatchKind.FILLER);
+        dualFiller.setTeamA(bross);
+        dualFiller.setTeamB(teamAlpha);
+        dualFiller.setCountsForTeam(null); // Both teams have quota left -> counts for BOTH
+
+        when(arenaRepository.findByIdForUpdate(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaRepository.findByIdAndIsDeletedFalse(arena.getId())).thenReturn(Optional.of(arena));
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(regularMatch.getId())).thenReturn(Optional.of(regularMatch));
+        when(arenaMatchRepository.findByIdAndIsDeletedFalse(dualFiller.getId())).thenReturn(Optional.of(dualFiller));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(regularMatch.getId()))
+                .thenReturn(List.of(participant(regularMatch, teamAlpha, 1), participant(regularMatch, teamBravo, 2)));
+        when(participantRepository.findByMatchIdOrderBySlotNoAsc(dualFiller.getId()))
+                .thenReturn(List.of(participant(dualFiller, bross, 1), participant(dualFiller, teamAlpha, 2)));
+        when(arenaTeamRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()))
+                .thenReturn(List.of(bross, teamAlpha, teamBravo));
+        when(arenaMatchRepository.findByArenaIdAndIsDeletedFalseOrderByCreatedAtAsc(arena.getId()))
+                .thenReturn(List.of(regularMatch, dualFiller));
+
+        List<ArenaMatchResult> savedResults = new ArrayList<>();
+        when(resultRepository.save(any())).thenAnswer(inv -> {
+            ArenaMatchResult r = inv.getArgument(0);
+            savedResults.add(r);
+            return r;
+        });
+        when(resultRepository.findByMatchIdAndIsDeletedFalse(any())).thenReturn(List.of());
+        when(resultRepository.findByMatchIdInAndIsDeletedFalse(any())).thenAnswer(inv -> savedResults);
+        when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Regular match: Team Bravo beats Team Alpha 8-4 (Alpha gets 0.20 pts, played=1)
+        ArenaScoreSubmitRequest regReq = new ArenaScoreSubmitRequest();
+        regReq.setResults(List.of(csEntry(teamAlpha.getId(), 4, false), csEntry(teamBravo.getId(), 8, false)));
+        scoringService.submitMatchResults(regularMatch.getId(), regReq, adminUser.getEmail());
+
+        // Dual-counting filler: Bross beats Team Alpha 8-7 (Bross=2.00, Alpha=0.50 -> Alpha total=0.70, played=2!)
+        ArenaScoreSubmitRequest fillerReq = new ArenaScoreSubmitRequest();
+        fillerReq.setResults(List.of(csEntry(bross.getId(), 8, false), csEntry(teamAlpha.getId(), 7, false)));
+        scoringService.submitMatchResults(dualFiller.getId(), fillerReq, adminUser.getEmail());
+
+        List<ArenaStandingDto> standings = scoringService.recomputeStandings(arena.getId());
+        ArenaStandingDto alphaStanding = standings.stream()
+                .filter(s -> s.getArenaTeamId().equals(teamAlpha.getId())).findFirst().orElseThrow();
+        assertEquals(2, alphaStanding.getMatchesPlayed());
+        assertEquals(new BigDecimal("0.70"), alphaStanding.getTotalPoints());
     }
 
     @Test

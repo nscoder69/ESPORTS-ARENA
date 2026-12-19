@@ -5,9 +5,11 @@ import com.esports.entity.ArenaAdvancementType;
 import com.esports.entity.ArenaMatchMode;
 import com.esports.service.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -91,11 +93,16 @@ public class ArenaRoundController {
             @PathVariable UUID matchId,
             @RequestBody Map<String, String> body,
             Authentication authentication) {
-        LocalDateTime scheduledAt = body.get("scheduledAt") != null && !body.get("scheduledAt").isBlank()
-                ? LocalDateTime.parse(body.get("scheduledAt"))
+        String rawScheduled = body != null ? body.get("scheduledAt") : null;
+        LocalDateTime scheduledAt = rawScheduled != null && !rawScheduled.isBlank()
+                ? LocalDateTime.parse(rawScheduled)
                 : null;
         return ResponseEntity.ok(scoringService.updateMatchRoom(
-                matchId, body.get("roomId"), body.get("roomPassword"), scheduledAt, authentication.getName()));
+                matchId,
+                body != null ? body.get("roomId") : null,
+                body != null ? body.get("roomPassword") : null,
+                scheduledAt,
+                authentication.getName()));
     }
 
     @PostMapping("/matches/{matchId}/results")
@@ -116,17 +123,22 @@ public class ArenaRoundController {
     @PostMapping("/matches/{matchId}/dispute")
     public ResponseEntity<ArenaMatchDto> disputeMatch(
             @PathVariable UUID matchId,
-            @RequestBody Map<String, String> body,
+            @RequestBody(required = false) Map<String, String> body,
             Authentication authentication) {
-        return ResponseEntity.ok(scoringService.disputeMatch(matchId, body.get("reason"), authentication.getName()));
+        return ResponseEntity.ok(scoringService.disputeMatch(
+                matchId, body != null ? body.get("reason") : null, authentication.getName()));
     }
 
     @PostMapping("/matches/{matchId}/forfeit")
     public ResponseEntity<ArenaMatchDto> forfeitTeam(
             @PathVariable UUID matchId,
-            @RequestBody Map<String, String> body,
+            @RequestBody(required = false) Map<String, String> body,
             Authentication authentication) {
-        UUID teamId = UUID.fromString(body.get("forfeitTeamId"));
+        String rawTeamId = body != null ? body.get("forfeitTeamId") : null;
+        if (rawTeamId == null || rawTeamId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "forfeitTeamId is required");
+        }
+        UUID teamId = UUID.fromString(rawTeamId);
         return ResponseEntity.ok(scoringService.forfeitTeam(matchId, teamId, body.get("reason"), authentication.getName()));
     }
 
@@ -148,8 +160,9 @@ public class ArenaRoundController {
     @PostMapping("/rounds/{roundId}/rollback")
     public ResponseEntity<ArenaDto> rollbackRound(
             @PathVariable UUID roundId,
-            @RequestBody Map<String, String> body,
+            @RequestBody(required = false) Map<String, String> body,
             Authentication authentication) {
-        return ResponseEntity.ok(eliminationService.rollbackRound(roundId, body.get("reason"), authentication.getName()));
+        return ResponseEntity.ok(eliminationService.rollbackRound(
+                roundId, body != null ? body.get("reason") : null, authentication.getName()));
     }
 }

@@ -339,7 +339,9 @@ public class ArenaEliminationService {
                 t.setStatus(ArenaTeamStatus.ACTIVE);
                 t.setEliminatedInRound(null);
                 dirty = true;
-            } else if (t.getStatus() == ArenaTeamStatus.CHAMPION || t.getStatus() == ArenaTeamStatus.COMPLETED) {
+            } else if (t.getStatus() == ArenaTeamStatus.CHAMPION
+                    || t.getStatus() == ArenaTeamStatus.COMPLETED
+                    || t.getStatus() == ArenaTeamStatus.FINALIST) {
                 t.setStatus(ArenaTeamStatus.ACTIVE);
                 dirty = true;
             }
@@ -350,7 +352,7 @@ public class ArenaEliminationService {
 
         for (ArenaMatch m : matches) {
             if (m.getMatchKind() == ArenaMatchKind.FILLER) {
-                if (m.getTeamA() != null && m.getTeamA().getUnpairedCount() > 0) {
+                if (matches.size() > 1 && m.getTeamA() != null && m.getTeamA().getUnpairedCount() > 0) {
                     m.getTeamA().setUnpairedCount(m.getTeamA().getUnpairedCount() - 1);
                     arenaTeamRepository.save(m.getTeamA());
                 }
@@ -425,7 +427,15 @@ public class ArenaEliminationService {
                     .toList();
 
             Integer targetRounds = arena.getTotalRounds() != null ? arena.getTotalRounds() : arena.getMatchesPerTeam();
-            boolean lastRoundReached = targetRounds != null && round.getRoundNo() >= targetRounds;
+            Integer quota = arena.getMatchesPerTeam();
+            boolean allReachedQuota = arena.getMatchMode() == ArenaMatchMode.CLASH_SQUAD
+                    && quota != null && quota >= 1
+                    && !activeTeams.isEmpty() && !standingMap.isEmpty()
+                    && activeTeams.stream().allMatch(t -> {
+                        ArenaStanding s = standingMap.get(t.getId());
+                        return s != null && s.getMatchesPlayed() >= quota;
+                    });
+            boolean lastRoundReached = allReachedQuota || (targetRounds != null && round.getRoundNo() >= targetRounds);
             AdvancementProposalDto.CandidateTeamDto top = advancing.isEmpty() ? null : advancing.get(0);
 
             return AdvancementProposalDto.builder()

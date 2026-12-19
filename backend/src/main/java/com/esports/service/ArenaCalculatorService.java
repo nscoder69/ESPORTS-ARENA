@@ -2,6 +2,7 @@ package com.esports.service;
 
 import com.esports.dto.arena.ArenaEliminationRules;
 import com.esports.dto.arena.ArenaRoundPreviewDto;
+import com.esports.dto.arena.ArenaScoringConfig;
 import com.esports.dto.arena.ArenaSelectModeRequest;
 import com.esports.entity.*;
 import com.esports.repository.ArenaRepository;
@@ -75,7 +76,9 @@ public class ArenaCalculatorService {
                 if (adv == ArenaAdvancementType.POINT_BASED) {
                     filler = true;
                     lobbiesPerRound += 1;
-                    warnings.add("Odd team count (" + activeCount + "): 1 rotating FILLER match will be added per round so the unpaired team scores without inflating the filler opponent.");
+                    warnings.add("Odd team count (" + activeCount + "): extra FILLER match counts for BOTH teams while both still have matches left ("
+                            + matchesPerTeam + "/team); completed teams sit out later rounds"
+                            + ((activeCount * matchesPerTeam) % 2 != 0 ? ", with 1 final single-sided volunteer match so the last team finishes cleanly." : "."));
                 } else {
                     challenge = true;
                     lobbiesPerRound += 1;
@@ -203,9 +206,11 @@ public class ArenaCalculatorService {
         if (req.getShuffleStrategy() != null) {
             arena.setShuffleStrategy(req.getShuffleStrategy());
         }
-        if (req.getScoringConfig() != null) {
-            arena.setScoringConfigJson(auditService.toJson(req.getScoringConfig()));
-        }
+        ArenaScoringConfig scoring = req.getScoringConfig() != null
+                ? req.getScoringConfig()
+                : auditService.parseScoringConfig(arena.getScoringConfigJson());
+        scoring.normalizeForFormat(arena.getMatchMode(), arena.getAdvancementType());
+        arena.setScoringConfigJson(auditService.toJson(scoring));
         if (req.getEliminationRules() != null) {
             arena.setRulesJson(auditService.toJson(req.getEliminationRules()));
         }
