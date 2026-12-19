@@ -775,7 +775,10 @@ export default function ArenaDetail() {
                               <span className="font-semibold text-white">#{p.slotNo} {p.teamName}</span>
                               {res ? (
                                 <span className="text-primary font-bold">
-                                  {arena.matchMode === 'CLASH_SQUAD' ? `${res.roundsWon}R` : `P${res.placement ?? '-'}`} • {res.kills}K • {res.points} pts
+                                  {arena.matchMode === 'CLASH_SQUAD'
+                                    ? `${res.roundsWon}R`
+                                    : `P${res.placement ?? '-'} • ${res.kills}K`}{' '}
+                                  • {res.points} pts
                                 </span>
                               ) : (
                                 <span className="text-textSecondary">Scheduled</span>

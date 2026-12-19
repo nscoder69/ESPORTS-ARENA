@@ -994,7 +994,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
             {/* CLASH SQUAD RULE 2: CS Scoring & Tie Decider */}
             {matchMode === 'CLASH_SQUAD' && ruleSubStep === 2 && (
               <div className="glass-panel p-4 border border-borderColor space-y-3">
-                <h5 className="font-bold text-white text-sm">Rule 2 — Clash Squad Scoring & Tie Decider</h5>
+                <h5 className="font-bold text-white text-sm">Rule 2 — Clash Squad Scoring Rules</h5>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="text-textSecondary font-bold block mb-1">Match Rounds Target</label>
@@ -1054,7 +1054,7 @@ export default function AdminArenaCreateModal({ isOpen, editingArena, onClose, o
                   </div>
                 </div>
                 <p className="text-[11px] text-textSecondary">
-                  Works cleanly for 8-round or custom CS matches. When teams tie in rounds won, score entry enforces selecting the sudden-death Decider Winner.
+                  Works cleanly for 8-round or custom CS matches. Match winner is determined directly by higher Rounds Won.
                 </p>
               </div>
             )}

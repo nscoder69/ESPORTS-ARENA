@@ -233,6 +233,16 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
 
   const handleSaveScores = async () => {
     if (!scoreMatch) return;
+    if (
+      arena.matchMode === 'CLASH_SQUAD' &&
+      scoreRows.length === 2 &&
+      !scoreRows[0].isForfeit &&
+      !scoreRows[1].isForfeit &&
+      Number(scoreRows[0].roundsWon || 0) === Number(scoreRows[1].roundsWon || 0)
+    ) {
+      alert('Rounds Won cannot be equal in Clash Squad. Enter the higher Rounds Won for the winning team.');
+      return;
+    }
     setBusy(true);
     try {
       await submitMatchResults(scoreMatch.id, {
@@ -241,9 +251,9 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
         results: scoreRows.map((r) => ({
           arenaTeamId: r.arenaTeamId,
           placement: r.placement ? Number(r.placement) : undefined,
-          kills: Number(r.kills || 0),
+          kills: arena.matchMode === 'CLASH_SQUAD' ? 0 : Number(r.kills || 0),
           roundsWon: Number(r.roundsWon || 0),
-          deciderWinner: r.deciderWinner,
+          deciderWinner: false,
           isForfeit: r.isForfeit,
         })),
       });
@@ -837,9 +847,11 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
                                                 {arena.matchMode === 'CLASH_SQUAD' ? (
                                                   <span className="text-textSecondary">{res.roundsWon}R</span>
                                                 ) : (
-                                                  <span className="text-textSecondary">P{res.placement ?? '-'}</span>
+                                                  <>
+                                                    <span className="text-textSecondary">P{res.placement ?? '-'}</span>
+                                                    <span className="text-textSecondary">{res.kills}K</span>
+                                                  </>
                                                 )}
-                                                <span className="text-textSecondary">{res.kills}K</span>
                                                 <span className={`font-bold ${res.countsForStandings ? 'text-primary' : 'text-textSecondary line-through'}`}>
                                                   {res.points} pts
                                                 </span>
@@ -1106,52 +1118,25 @@ export default function AdminArenaRoundManager({ arena, onRefreshArena }: Props)
             <div className="space-y-2.5 text-xs">
               {scoreRows.map((row, idx) => (
                 <div key={row.arenaTeamId} className="grid grid-cols-12 gap-2 items-center bg-surfaceHighlight/60 p-2.5 rounded-lg border border-borderColor/60">
-                  <div className="col-span-4 font-bold text-white truncate">{row.teamName}</div>
+                  <div className={`${arena.matchMode === 'CLASH_SQUAD' ? 'col-span-7' : 'col-span-4'} font-bold text-white truncate`}>
+                    {row.teamName}
+                  </div>
                   {arena.matchMode === 'CLASH_SQUAD' ? (
-                    <>
-                      <div className="col-span-3">
-                        <label className="text-[10px] text-textSecondary block">Rounds Won</label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={15}
-                          value={row.roundsWon}
-                          onChange={(e) => {
-                            const next = [...scoreRows];
-                            next[idx] = { ...row, roundsWon: e.target.value };
-                            setScoreRows(next);
-                          }}
-                          className="input-field py-1 px-2 text-xs w-full"
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className="text-[10px] text-textSecondary block">Kills</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={row.kills}
-                          onChange={(e) => {
-                            const next = [...scoreRows];
-                            next[idx] = { ...row, kills: e.target.value };
-                            setScoreRows(next);
-                          }}
-                          className="input-field py-1 px-2 text-xs w-full"
-                        />
-                      </div>
-                      <div className="col-span-3 flex items-center gap-2 pt-3">
-                        <label className="flex items-center gap-1 cursor-pointer text-[11px] text-gold">
-                          <input
-                            type="radio"
-                            name="deciderWinner"
-                            checked={row.deciderWinner}
-                            onChange={() => {
-                              setScoreRows(scoreRows.map((sr, i) => ({ ...sr, deciderWinner: i === idx })));
-                            }}
-                          />
-                          Tie Decider
-                        </label>
-                      </div>
-                    </>
+                    <div className="col-span-6 sm:col-span-5">
+                      <label className="text-[10px] text-textSecondary block">Rounds Won</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={15}
+                        value={row.roundsWon}
+                        onChange={(e) => {
+                          const next = [...scoreRows];
+                          next[idx] = { ...row, roundsWon: e.target.value };
+                          setScoreRows(next);
+                        }}
+                        className="input-field py-1.5 px-2.5 text-xs w-full"
+                      />
+                    </div>
                   ) : (
                     <>
                       <div className="col-span-3">

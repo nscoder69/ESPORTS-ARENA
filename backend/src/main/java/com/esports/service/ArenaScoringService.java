@@ -423,13 +423,8 @@ public class ArenaScoringService {
         } else if (r1 != r2) {
             e1Wins = r1 > r2;
         } else {
-            boolean d1 = Boolean.TRUE.equals(e1.getDeciderWinner());
-            boolean d2 = Boolean.TRUE.equals(e2.getDeciderWinner());
-            if (d1 == d2) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Clash Squad tied score (" + r1 + "-" + r2 + ") requires marking exactly one sudden-death Decider Winner");
-            }
-            e1Wins = d1;
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Clash Squad match cannot end in a tie (" + r1 + "-" + r2 + "); enter the final Rounds Won for each team.");
         }
 
         ArenaTeam winner = participantMap.get(e1Wins ? e1.getArenaTeamId() : e2.getArenaTeamId());

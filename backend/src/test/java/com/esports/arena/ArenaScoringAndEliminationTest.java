@@ -82,7 +82,7 @@ class ArenaScoringAndEliminationTest {
     }
 
     @Test
-    void clashSquadScoringAwardsCloseLossHalfPointAndRequires4v4Decider() {
+    void clashSquadScoringDeterminesWinnerByRoundsWonAndRejectsTie() {
         Arena arena = new Arena();
         arena.setId(UUID.randomUUID());
         arena.setMatchMode(ArenaMatchMode.CLASH_SQUAD);
@@ -127,15 +127,15 @@ class ArenaScoringAndEliminationTest {
         when(arenaMatchRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(standingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        // 4-4 tie WITHOUT deciderWinner throws 400
+        // Equal rounds (e.g. 4-4) throws 400 since CS matches cannot end tied
         ArenaScoreSubmitRequest badReq = new ArenaScoreSubmitRequest();
         badReq.setResults(List.of(csEntry(teamA.getId(), 4, false), csEntry(teamB.getId(), 4, false)));
         assertThrows(ResponseStatusException.class,
                 () -> scoringService.submitMatchResults(match.getId(), badReq, adminUser.getEmail()));
 
-        // 4-4 WITH deciderWinner succeeds: winner=2.00, loser (>=3 rounds)=0.50
+        // Higher Rounds Won wins cleanly: 8-3 gives winner=2.00, close-loss (>=3 rounds)=0.50
         ArenaScoreSubmitRequest validReq = new ArenaScoreSubmitRequest();
-        validReq.setResults(List.of(csEntry(teamA.getId(), 4, true), csEntry(teamB.getId(), 4, false)));
+        validReq.setResults(List.of(csEntry(teamA.getId(), 8, false), csEntry(teamB.getId(), 3, false)));
         ArenaMatchDto dto = scoringService.submitMatchResults(match.getId(), validReq, adminUser.getEmail());
 
         assertEquals(teamA.getId(), dto.getWinnerId());
